@@ -1,0 +1,320 @@
+/* eslint-disable no-unused-vars, no-undef, no-console*/
+jQuery( document ).ready( function() {
+	initialize_tmbi_analytics();
+});
+
+var tda_scroll_event_captured = false;
+/**
+ * Initialize Analytics based on GetAnalytics plugin.
+ *
+ * @return boolean
+ */
+function initialize_tmbi_analytics() {
+	// Check if GetAnalytics libraries are loaded and initialize.
+	if ( 'undefined' !== typeof initGetAnalytics ) {
+		tda_ready();
+	} else if ( 'undefined' !== typeof get_analytics_vars && get_analytics_vars.retryTimeout ) {
+		// Use timeout to retry initializing after GetAnalytics libraries are loaded.
+		setTimeout( initialize_tmbi_analytics, get_analytics_vars.retryTimeout );
+	}
+}
+
+function tda_ready() {
+
+	// Call do action trigger tda_page_view.
+	wp.hooks.doAction( 'tda_page_view', digitalData );
+
+	// Call do action trigger tda_ad_render.
+	wp.hooks.doAction( 'tda_ad_render', digitalData );
+
+	var $body = jQuery( 'body' );
+
+	// Landed from newsletter email.
+	if ( digitalData.newsletter && digitalData.newsletter.ehid ) {
+		wp.hooks.doAction( 'tda_newsletter_event', digitalData );
+	}
+
+	if ( digitalData.page && digitalData.page.search ) {
+
+		// Check for null-search.
+		if ( digitalData.page.search.nullInternalSearches ) {
+			wp.hooks.doAction( 'tda_null_search', digitalData );
+		} else if ( digitalData.page.search.internalSearches ){
+			// Trigger only if NOT a null search.
+			wp.hooks.doAction( 'tda_internal_search', digitalData );
+		}
+	}
+
+	window.addEventListener( 'scroll', tda_check_scroll_event );
+	window.addEventListener( 'message', tda_process_message );
+
+	$body.on( 'click', '[data-analytics-metrics], [data-module][data-name][data-position]', function ( e ) {
+		console.log( 'GA LOG ::', 'Data attribute element clicked' );
+		// Handles Social Share, Reciepe engagement, Registration events.
+		e.stopPropagation();
+		if ( jQuery( this ).is( 'form' ) ) {
+			console.log( 'GA LOG ::', 'Not sending GA event, as this is form' );
+			return true;
+		}
+		data_attr = tmbi_data_analytics.tda_extract_data_attributes( jQuery( this ) );
+		tmbi_data_analytics.tda_handle_event( data_attr );
+	} );
+
+	var editor_module_search_click = false;
+	document.querySelectorAll('.search-button').forEach(function (btn) {
+		const form = btn.closest('form');
+
+		if (form && 'Editors Pick' === form.getAttribute('data-module')) {
+			btn.addEventListener('mousedown', function () {
+				editor_module_search_click = true;
+			});
+		}
+	});
+
+	document.querySelectorAll('.searchbar').forEach(function (input) {
+		const form = input.closest('form');
+		if (form && 'Editors Pick' === form.getAttribute('data-module')) {
+			input.addEventListener('click', function () {
+				const data_attr = {
+					module: 'Editors Pick',
+					name: 'Search Field',
+					position: ''
+				};
+				tmbi_data_analytics.tda_handle_event( data_attr );
+			});
+		}
+	});
+
+	$body.on( 'submit', '[data-analytics-metrics], [data-module][data-name][data-position]', function () {
+		console.log( 'GA LOG ::', 'Data attribute element submit clicked' );
+		// Handles Newsletter signup.
+		data_attr = tmbi_data_analytics.tda_extract_data_attributes( jQuery( this ) );
+		if ( editor_module_search_click && "Editors Pick" === data_attr.module ) {
+			data_attr.name = "Search Magnifying Glass";
+		}
+		tmbi_data_analytics.tda_handle_event( data_attr );
+	} );
+
+	document.addEventListener( 'spot-im-login-start', function() {
+		tmbi_data_analytics.tda_handle_event( {
+			name: 'Sign Up to Post',
+			module: 'Review'
+		} );
+	} );
+}
+
+var tmbi_data_analytics = {
+
+	/**
+	 * Updates data attributesto digitalData from HTML object.
+	 *
+	 * @param {object} element
+	 */
+	tda_extract_data_attributes: function( element ) {
+		// Legacy format support.
+		if ( element.attr( 'data-analytics-metrics' ) !== undefined ) {
+			try {
+				data_attr = JSON.parse( element.attr( 'data-analytics-metrics' ) );
+				return data_attr;
+			} catch( e ) {
+				console.error( 'TDA Error : ', e );
+			}
+		} else if ( element.data( 'name' ) !== undefined && element.data( 'module' ) !== undefined && element.data( 'position' ) !== undefined ) {
+			try {
+				data_attr = {
+					name: element.data( 'name' ),
+					module: element.data( 'module' ),
+					position: element.data( 'position' )
+				};
+				return data_attr;
+			} catch( e ) {
+				console.error( 'TDA Error : ', e );
+			}
+		}
+	},
+
+	/**
+	 * Calls the appropriate hook based on the data-attributes.
+	 * @description: Method will trigger doAction on the basis of name,module,position. 
+	 * "IF" condition is defined in the method according to name,module,position, 
+	 * if there is no condition defined then it will trigger default doAction i.e. "tda_click_event"
+	 *
+	 * @param {json} data_attr
+	 * @return void
+	 */
+	tda_handle_event: function( data_attr ) {
+
+		digitalData.click = data_attr;
+		// Newsletter Signup Event.
+		if ( data_attr.name === 'newslettersignup' ) {
+			wp.hooks.doAction( 'tda_newsletter_footer', digitalData );
+			return;
+		}
+
+		// Social Share event.
+		if ( data_attr.position === 'social share-left sticky nav' ) {
+			wp.hooks.doAction( 'tda_social_share', digitalData );
+			return;
+		}
+
+		// GCH Social Share event.
+		let socialShareNames = [ 'facebook', 'twitter', 'pinterest', 'email', 'Pinterest Share Overlay', 'print' ];
+		if ( data_attr.module === 'content engagement' && data_attr.position === 'global content header' && socialShareNames.includes( data_attr.name ) ) {
+			wp.hooks.doAction( 'tda_social_share', digitalData );
+			return;
+		}
+
+		// Recipe Print Preview.
+		if ( data_attr.module === 'recipe engagement' && data_attr.name === 'print' ) {
+
+			if ( data_attr.position === 'below main image' ) {
+				// Print preview.
+				wp.hooks.doAction( 'tda_recipe_print_preview', digitalData );
+				return;
+			}
+
+		}
+
+		// Recipe Print.
+		if ( data_attr.module === 'Print Page' && data_attr.name === 'Print' ) {
+			//Print page.
+			if ( data_attr.position === 'Print Page Header' ) {
+				wp.hooks.doAction( 'tda_recipe_print', digitalData );
+				return;
+			}
+		}
+
+		// Recipe Removed.
+		if ( data_attr.module === 'recipe engagement' && data_attr.name === 'remove' ) {
+			wp.hooks.doAction( 'tda_recipe_remove', digitalData );
+			return;
+		}
+
+		// Registation start.
+		if ( data_attr.module === 'header' && data_attr.name === 'Join' ) {
+			wp.hooks.doAction( 'tda_registration_start', digitalData );
+			return;
+		}
+
+		// Hub Filters.
+		if ( data_attr.module === 'content navigation' && data_attr.position === 'sub-categories' ) {
+			wp.hooks.doAction( 'tda_hub_filters', digitalData );
+			return;
+		}
+
+		/*
+		* If no matching condition found above then by default this doAction will be triggered and "click_event" will be sent as GA event
+		*/
+		wp.hooks.doAction( 'tda_click_event', digitalData );
+	},
+};
+
+/**
+ * Check and trigger scroll analytics action.
+ */
+function tda_check_scroll_event() {
+
+	// Check if scroll is already captured.
+	if ( tda_scroll_event_captured ) {
+		return;
+	}
+
+	// Trigger if scrolled to 66% of the page.
+	if ( getScrollPercent() >= 66 ) {
+		wp.hooks.doAction( 'tda_scroll_event', digitalData );
+		tda_scroll_event_captured = true;
+	}
+}
+
+/**
+ * Calculate scroll percentage.
+ */
+function getScrollPercent() {
+	var docElement = document.documentElement;
+	return ( docElement['scrollTop'] / docElement['scrollHeight'] * 100 );
+}
+
+/**
+ * Processes the messages from newsletter ajax.
+ *
+ * @param {json} message
+ */
+function tda_process_message( event ) {
+
+	// Newsletter Signup event on the signup page.
+	if ( event.data.site && digitalData.pupnewsletter ) {
+		wp.hooks.doAction( 'tda_newsletter_sign_up', digitalData );
+	}
+
+	// Select All Event from Newsletter signup.
+	if ( event.data.site && digitalData.pupnewsletter && digitalData.pupnewsletter.selectall ) {
+		wp.hooks.doAction( 'tda_newsletter_select_all', digitalData );
+	}
+
+	// Newsletter Checkbox event from iframe.
+	if ( event.data && event.data.newsletterCheckbox ) {
+		wp.hooks.doAction( 'tda_newsletter_checkbox_event', event.data.newsletterCheckbox, event.data.checked, digitalData );
+	}
+}
+
+// Fires after registration is complete.
+wp.hooks.addAction( 'tmbi.visitor.registered', 'tmbi-data-analytics', function( user ) {
+	if ( user.newRegSource === 'Email' ) {
+		digitalData.registration = {
+			newRegSource: 'Email',
+			usertype: 'New',
+		};
+	}
+	wp.hooks.doAction( 'tda_registration_complete', digitalData );
+} );
+
+// Fires after recipe submit.
+wp.hooks.addAction( 'tmbi.recipe.submit', 'tmbi-data-analytics', function( recipe_data ) {
+	wp.hooks.doAction( 'tda_recipe_submit', digitalData );
+} );
+
+// Fires after social sign-on.
+wp.hooks.addAction( 'tmbi.visitor.socialSignOn', 'tmbi-data-analytics', function( regUser ) {
+	if ( regUser === 'New' ) {
+		wp.hooks.doAction( 'tda_registration_complete', digitalData );
+	}
+} );
+
+/**
+ * Trigger Fusion Auth Analytics Event.
+ */
+function triggerFusionAuthAnalyticsEvent() {
+	if (!window.tmb_fusion_login) return;
+
+	if (typeof window.tmb_fusion_login !== 'object' || !window.tmb_fusion_login.detail) {
+		console.error('Fusion Auth Login data is not available.');
+		return;
+	}
+
+	const detail     = window.tmb_fusion_login.detail || {};
+	const isNewUser  = detail.isNewUser;
+	const idProvider = detail.idProvider || '';
+	let gaData       = {};
+
+	if ('function' === typeof tmbBuildCustomEventData) {
+		gaData = tmbBuildCustomEventData(digitalData);
+	}
+
+	let eventLabel   = isNewUser ? 'sign_up' : 'login';
+
+	if (isNewUser) {
+		gaData.cd_content_name       = 'fusion auth sign up';
+		gaData.cd_content_module     = 'sign up';
+		gaData.cd_content_type       = 'sign up';
+		gaData.cd_content_name_click = idProvider;
+	} else {
+		gaData.cd_content_name       = 'fusion auth login';
+		gaData.cd_content_module     = 'login';
+		gaData.cd_content_type       = 'login';
+		gaData.cd_content_name_click = idProvider;
+	}
+
+	wp.hooks.doAction( 'tda_event', 'engagement', eventLabel, digitalData, null, gaData );
+	window.tmb_fusion_login = null;
+}
+triggerFusionAuthAnalyticsEvent();

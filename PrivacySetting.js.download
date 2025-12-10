@@ -1,0 +1,83 @@
+/**
+ * Privacy Settings Events.
+ *
+ * @package tmbi-privacy-settings-events
+ */
+
+/**
+ * Filter to handle Privacy Settings - Form Submit Event.
+ */
+wp.hooks.addFilter(
+	'tda_opt_out_privacy_filter',
+	'tmbi-data-analytics',
+	function( eventData, digitalData ) {
+
+		var payload = {};
+
+		if ( undefined !== digitalData.page && undefined !== digitalData.page.optin ) {
+			if ( undefined !== digitalData.page.optin.donotsell ) {
+				payload[ 'cd_do_not_sell' ] = digitalData.page.optin.donotsell;
+			}
+
+			if ( undefined !== digitalData.page.optin.deletedata ) {
+				payload[ 'cd_delete_data' ] = digitalData.page.optin.deletedata;
+			}
+
+			if ( undefined !== digitalData.page.optin.access ) {
+				payload[ 'cd_access' ] = digitalData.page.optin.access;
+			}
+		}
+
+		eventData.eventLabel = null;
+		eventData.payload    = payload;
+
+		return eventData;
+
+	}
+);
+
+/**
+ * Action to handle Submit Event
+ */
+wp.hooks.addAction(
+	'tda_opt_out_privacy',
+	'tmbi-data-analytics',
+	function( digitalData ) {
+		var filteredData = wp.hooks.applyFilters( 'tda_opt_out_privacy_filter', {}, digitalData );
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'privacy_setting', 'submit', digitalData, filteredData.eventLabel, filteredData.payload );
+	}
+);
+
+/**
+ * Filter to handle Privacy Settings - Validation error Event.
+ */
+wp.hooks.addFilter(
+	'tda_opt_out_privacy_validation_error_filter',
+	'tmbi-data-analytics',
+	function ( eventData, digitalData ) {
+
+		var payload = {};
+
+		if ( undefined !== digitalData.page ) {
+			payload[ 'cd_error_type' ] = 'privacy form';
+		}
+
+		eventData.eventLabel = null;
+		eventData.payload    = payload;
+
+		return eventData;
+
+	}
+);
+
+/**
+ * Action to handle Validation Error Event
+ */
+wp.hooks.addAction(
+	'tda_opt_out_privacy_validation_error',
+	'tmbi-data-analytics',
+	function( digitalData ) {
+		var filteredData = wp.hooks.applyFilters( 'tda_opt_out_privacy_validation_error_filter', {}, digitalData );
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'privacy_setting', 'validation_failed', digitalData, filteredData.eventLabel, filteredData.payload );
+	}
+);

@@ -1,0 +1,350 @@
+/**
+ * Permutive Video event functions.
+ *
+ * @package pup-video
+ */
+
+/* global jQuery, DAM_VIDEO_URL */
+var Permutive_Video = {
+	activeVideo: {
+		'id': '',
+		'tags': [],
+		'duration': 0,
+		'title': '',
+		'description': '',
+		'publishDate': '',
+		'playReason': '',
+		'progressMarkReached': null,
+		'playlistCount': null,
+		'videoState': null
+	},
+	activeAd: {
+		'play_id': '',
+		'ad_id': '',
+		'ad_system': '',
+		'advertiser_name': '',
+		'creative_id': '',
+		'deal_id': '',
+		'description': '',
+		'duration': 0,
+		'min_suggested_duration': 0,
+		'title': '',
+		'universal_ad_id': '',
+		'universal_ad_id_registry': '',
+		'progressMarkReached': null
+	},
+	getVideoDataFromDam: function( jwp, jwpVideo ) {
+		if( ! DAM_VIDEO_URL.base_url ){
+			return false;
+		}
+
+		var baseUrl = DAM_VIDEO_URL.base_url;
+
+		var url = DAM_VIDEO_URL.vdam_meta_api ? baseUrl + '?jwid=' + jwpVideo.mediaid : baseUrl + 'video/?jw_id=' + jwpVideo.mediaid;
+		jQuery.getJSON( url ).then(
+			function( data ) {
+				var dataUpdated = Permutive_Video.updateActiveVideoData( data, jwpVideo );
+				if ( dataUpdated ) {
+					Permutive_Video.sendVideoTrackingEvent( 'VideoPlay', jwp );
+				}
+			}
+		);
+	},
+	getVideoDataForPermutive: function( eventType ) {
+		var activeVideo = Permutive_Video.activeVideo;
+		if ( ! activeVideo.id ) {
+			return null;
+		}
+		var videoData = {
+			'video': {
+				'video_id': activeVideo.id,
+				'tags': activeVideo.tags,
+				'duration': parseInt( activeVideo.duration ),
+				'name': activeVideo.title,
+				'description': activeVideo.description,
+				'published_at': Permutive_Video.formatDate( activeVideo.publishDate )
+			}
+		};
+		if ( 'VideoPlay' === eventType ) {
+			videoData.enriched_data = {
+				'videoPlayReason': activeVideo.playReason
+			};
+		} else if ( 'VideoProgress' === eventType ) {
+			videoData.progress = activeVideo.progressMarkReached;
+		}
+		return videoData;
+	},
+	getAdDataForPermutive: function( eventType ) {
+		var activeAd    = Permutive_Video.activeAd;
+		var activeVideo = Permutive_Video.activeVideo;
+		var adData      = {
+			'play_id': activeAd.play_id,
+			'ad': {
+				'ad_id': activeAd.ad_id,
+				'ad_system': activeAd.ad_system,
+				'advertiser_name': activeAd.advertiser_name,
+				'creative_id': activeAd.creative_id,
+				'deal_id': activeAd.deal_id,
+				'description': activeAd.description,
+				'duration': activeAd.duration,
+				'min_suggested_duration': activeAd.min_suggested_duration,
+				'title': activeAd.title,
+				'universal_ad_id': activeAd.universal_ad_id,
+				'universal_ad_id_registry': activeAd.universal_ad_id_registry
+			},
+			'video': {
+				'duration': parseInt( activeVideo.duration ),
+				'name': activeVideo.title,
+				'video_id': activeVideo.id,
+				'description': activeVideo.description,
+				'published_at': Permutive_Video.formatDate( activeVideo.publishDate )
+			}
+		}
+		if ( 'VideoAdProgress' === eventType ) {
+			adData.progress = activeAd.progressMarkReached;
+		}
+		return adData;
+	},
+	setVideoEventHooks: function( jwp ) {
+		// Video event handlers.
+		Permutive_Video.handleJwpPlayEvents( jwp );
+		Permutive_Video.handleJwpPauseEvents( jwp );
+		Permutive_Video.handleJwpSeekEvents( jwp );
+		Permutive_Video.handleJwpTimeEvents( jwp );
+
+		// Video ad event handlers.
+		Permutive_Video.handleJwpAdLoadedEvents( jwp );
+		Permutive_Video.handleJwpAdPlayEvents( jwp );
+		Permutive_Video.handleJwpAdTimeEvents( jwp );
+		Permutive_Video.handleJwpAdCompleteEvents( jwp);
+	},
+	handleJwpPlayEvents: function( jwp ) {
+		jwp.on(
+			'play',
+			function( event ) {
+				var activeVideo = Permutive_Video.activeVideo;
+
+				// If video is playing for the first time, set progress marker to '0.00'.
+				if ( null === activeVideo.progressMarkReached ) {
+					activeVideo.progressMarkReached = 0.00;
+				}
+
+				// If video is new or being played from a previously paused state, update the state.
+				if ( null === activeVideo.videoState ) {
+					activeVideo.videoState = 'playing';
+				}
+
+				// Check reason for why video was played.
+				if ( 'viewable' === event.playReason ) {
+					// Video started from auto-playing.
+					activeVideo.playReason = 'viewable';
+				} else if ( 'interaction' === event.playReason ) {
+					// User played the video from a previously paused state.
+					activeVideo.playReason = 'click';
+				} else if ( 'related-auto' === event.playReason ) {
+					// Video started from being next in playlist.
+					activeVideo.playReason = 'playlist-' + activeVideo.playlistCount;
+				}
+
+				// Check & update the activeVideo object.
+				var playlistVideo = jwp.getPlaylistItem( 0 );
+
+				if ( playlistVideo.mediaid !== activeVideo.id ) {
+					// New video, reset video ID and get new DAM data from API.
+					activeVideo.id = '';
+					Permutive_Video.getVideoDataFromDam( jwp, playlistVideo );
+				} else if ( 'playing' === activeVideo.videoState || 'paused' === activeVideo.videoState ) {
+					// Not a new video and video was not already playing, so just track the event.
+					Permutive_Video.sendVideoTrackingEvent( 'VideoPlay', jwp );
+				}
+
+				activeVideo.videoState = 'playing';
+
+			}
+		);
+	},
+	handleJwpPauseEvents: function( jwp ) {
+		jwp.on(
+			'pause',
+			function() {
+				Permutive_Video.activeVideo.videoState = 'paused';
+			}
+		);
+	},
+	handleJwpSeekEvents: function( jwp ) {
+		jwp.on(
+			'seek',
+			function() {
+				Permutive_Video.activeVideo.videoState = 'seek';
+			}
+		);
+	},
+	handleJwpTimeEvents: function( jwp ) {
+		jwp.on(
+			'time',
+			function( event ) {
+				var progressMarkReached = Permutive_Video.getNewProgressMark( Permutive_Video.activeVideo, event.position, event.duration );
+				if ( progressMarkReached && progressMarkReached > 0 ) {
+					// New progress mark has been reached, track the event.
+					Permutive_Video.sendVideoTrackingEvent( 'VideoProgress', jwp );
+				}
+			}
+		);
+	},
+	getNewProgressMark: function( videoOrAdObj, position, duration ) {
+		var currentProgress = ( position / duration ).toFixed( 2 );
+
+		// Set progress marks at 25%, 50%, 75%, and 100% points.
+		var progressInterval    = 0.25;
+		var progressMarkReached = parseFloat( Math.floor( currentProgress / progressInterval ) * progressInterval );
+
+		// If this progress mark has already been reached then return false, else set & return the progress mark.
+		if ( progressMarkReached === parseFloat( videoOrAdObj.progressMarkReached ) ) {
+			return false;
+		}
+		videoOrAdObj.progressMarkReached = progressMarkReached;
+		return progressMarkReached;
+
+	},
+	handleJwpAdLoadedEvents: function( jwp ) {
+		jwp.on(
+			'adLoaded',
+			function( event ) {
+				Permutive_Video.updateActiveAdData( event );
+			}
+		);
+	},
+	handleJwpAdPlayEvents: function( jwp ) {
+		jwp.on(
+			'adPlay',
+			function() {
+				Permutive_Video.sendAdTrackingEvent( 'VideoAdPlay' );
+			}
+		);
+	},
+	handleJwpAdTimeEvents: function( jwp ) {
+		jwp.on(
+			'adTime',
+			function( event ) {
+				var progressMarkReached = Permutive_Video.getNewProgressMark( Permutive_Video.activeAd, event.position, event.duration );
+				if ( progressMarkReached && progressMarkReached > 0 ) {
+					// New progress mark has been reached, track the event.
+					Permutive_Video.sendAdTrackingEvent( 'VideoAdProgress' );
+				}
+			}
+		);
+	},
+	handleJwpAdCompleteEvents: function( jwp ) {
+		jwp.on(
+			'adComplete',
+			function() {
+				// Manually trigger the 100% VideoAdProgress event, since the JWP adTime event does not trigger at 100%.
+				Permutive_Video.activeAd.progressMarkReached = 1.00;
+				Permutive_Video.sendAdTrackingEvent( 'VideoAdProgress' );
+			}
+		);
+	},
+	updateActiveVideoData: function( damData, playlistVideo ) {
+		var activeVideo = Permutive_Video.activeVideo;
+		if ( activeVideo.id ) {
+			return false;
+		}
+
+		// If ID from playlist is different than one currently stored, then the video is new.
+		if ( damData.length && ( damData[0].acf.jw_id !== activeVideo.id ) ) {
+			activeVideo.id                  = damData[0].acf.jw_id;
+			activeVideo.tags                = damData[0].tags;
+			activeVideo.duration            = damData[0].acf.duration;
+			activeVideo.title               = damData[0].title.rendered;
+			activeVideo.description         = damData[0].content.rendered;
+			activeVideo.publishDate         = damData[0].date;
+			activeVideo.progressMarkReached = 0.00;
+			if ( null === activeVideo.playlistCount ) {
+				activeVideo.playlistCount = 0;
+			} else {
+				activeVideo.playlistCount++;
+			}
+		} else if ( playlistVideo.mediaid !== activeVideo.id ) {
+			// No DAM data available, use data from the the JW playlist as fallback.
+			activeVideo.id                  = playlistVideo.mediaid;
+			activeVideo.tags                = playlistVideo.tags.split( ',' );
+			activeVideo.duration            = playlistVideo.duration;
+			activeVideo.title               = playlistVideo.title;
+			activeVideo.description         = playlistVideo.description;
+			activeVideo.publishDate         = playlistVideo.pubdate;
+			activeVideo.progressMarkReached = 0.00;
+			if ( null === activeVideo.playlistCount ) {
+				activeVideo.playlistCount = 0;
+			} else {
+				activeVideo.playlistCount++;
+			}
+		}
+		return true;
+	},
+	updateActiveAdData: function( eventData ) {
+		Permutive_Video.activeAd = {
+			'play_id': eventData.adPlayId,
+			'ad_id': eventData.adId,
+			'ad_system': eventData.adsystem,
+			'advertiser_name': eventData.advertiser,
+			'creative_id' : eventData.ima.ad.g.creativeId,
+			'deal_id': eventData.dealId,
+			'description': eventData.description,
+			'duration': eventData.ima.ad.g.duration,
+			'min_suggested_duration': eventData.ima.ad.g.minSuggestedDuration,
+			'title': eventData.adtitle,
+			'universal_ad_id': eventData.ima.ad.g.universalAdIdValue,
+			'universal_ad_id_registry': eventData.ima.ad.g.universalAdIdRegistry,
+			'progressMarkReached': Permutive_Video.activeAd.progressMarkReached
+		}
+	},
+	sendVideoTrackingEvent: function( eventType, jwp ) {
+		var data = Permutive_Video.getVideoDataForPermutive( eventType );
+		if ( ! data || ! data.video ) {
+			return;
+		}
+		var playlistVideo = jwp.getPlaylistItem( 0 );
+		if ( data.video.video_id === playlistVideo.mediaid ) {
+			Permutive_Video.callPermutiveTrackEvent( eventType, data );
+		}
+	},
+	sendAdTrackingEvent: function( eventType ) {
+		var data = Permutive_Video.getAdDataForPermutive( eventType );
+		Permutive_Video.callPermutiveTrackEvent( eventType, data );
+	},
+	callPermutiveTrackEvent: function( eventType, data ) {
+		if ( ! data ) {
+			return;
+		}
+		window.permutive.track( eventType, data );
+	},
+	formatDate: function( date ) {
+		if ( ! date ) {
+			return null;
+		}
+		var constructedDate = new Date( date );
+		return constructedDate.toISOString();
+	},
+	/**
+	 * Add Permutive segments to cust_params for VAST tag URL.
+	 *
+	 * @link https://support.permutive.com/hc/en-us/articles/360010266739-Sending-Segments-to-JW-Player
+	 *
+	 * @param {object} params Custom params for VAST tag URL.
+	 *
+	 * @return {object}
+	 */
+	addPermutiveSegmentsToCustParams: function( params ) {
+		params.permutive = JSON.parse( localStorage._pdfps || '[]' ).slice( 0, 250 ).join( ',' );
+		return params;
+	}
+};
+
+(function(){
+	wp.hooks.addAction( 'tmbi_video_jw_player_ready', 'tmbi/pup-video/permutive-video', Permutive_Video.setVideoEventHooks );
+	wp.hooks.addFilter(
+		'tmbi_video_cust_params',
+		'tmbi/pup-video/permutive-video',
+		Permutive_Video.addPermutiveSegmentsToCustParams
+	);
+})( jQuery );

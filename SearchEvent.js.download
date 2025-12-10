@@ -1,0 +1,110 @@
+/**
+ * Search Events.
+ *
+ * @package tmbi-search-events
+ */
+
+/* Trigger header/sidebar hamburger nav serach data. */
+jQuery( document ).ready( function () {
+	header_widget_search_ga_event();
+} );
+
+/**
+ * Filter to handle Search Event.
+ */
+wp.hooks.addFilter(
+	'tda_null_search_filter',
+	'tmbi-data-analytics',
+	function( eventData, digitalData ) {
+
+		var payload            = {};
+		var internalSearchTerm = '';
+
+		if ( undefined !== digitalData.search && undefined !== digitalData.search.internalSearchTerm ) {
+			internalSearchTerm                   = digitalData.search.internalSearchTerm
+			payload[ 'cd_internal_search_term' ] = internalSearchTerm;
+		}
+
+		if ( undefined !== digitalData.search && undefined !== digitalData.search.internalSearchResults ) {
+			payload[ 'cd_internal_search_number' ] = digitalData.search.internalSearchResults;
+		}
+
+		if ( undefined !== digitalData.search && undefined !== digitalData.search.contentName ) {
+			payload[ 'cd_content_name' ] = digitalData.search.contentName;
+		}
+
+		if ( undefined !== digitalData.search && undefined !== digitalData.search.contentType ) {
+			payload[ 'cd_content_type' ] = digitalData.search.contentType;
+		}
+
+		if ( undefined !== digitalData.page ) {
+			payload[ 'cd_page_name' ]     = digitalData.page.pageName || '';
+			payload[ 'cd_previous_page' ] = digitalData.page.previousPage || '';
+			payload[ 'cd_page_referrer' ] = digitalData.page.previousPage || '';
+		}
+
+		eventData.eventLabel = internalSearchTerm;
+		eventData.payload    = payload;
+
+		return eventData;
+
+	}
+);
+
+/**
+ * Action to handle Null Search
+ */
+wp.hooks.addAction(
+	'tda_null_search',
+	'tmbi-data-analytics',
+	function( digitalData ) {
+		var filteredData = wp.hooks.applyFilters( 'tda_null_search_filter', {}, digitalData );
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'search', 'null_search', digitalData, filteredData.eventLabel, filteredData.payload );
+	}
+);
+
+/**
+ * Function to handle search event on header search form.
+ * 
+ * This function adds a data attribute to the search form that contains the page title or "Home" if the page is the home page.
+ * The data attribute is updated when the search input changes.
+ * 
+ */
+function header_widget_search_ga_event() {
+	jQuery( ".header-search-form-widgets" ).each( function () {
+		const searchForm = jQuery( this );
+
+		if ( ! searchForm.length ) {
+			return;
+		}
+
+		const initialDataName   = searchForm.attr('data-name');
+		const initialDataModule = searchForm.attr('data-module');
+
+		if ( 'Search Enter' === initialDataName && 'Editors Pick' === initialDataModule ) {
+			return;
+		}
+
+		const searchInput = searchForm.find( 'input[ name="s" ]' );
+		const pageTitle = document.title.trim();
+		searchForm.attr( "data-name", pageTitle );
+
+		const isHomePage = jQuery( "body" ).hasClass( "home" );
+
+		if ( isHomePage ) {
+			searchForm.attr( "data-name", "Home" );
+		}
+
+		// Update the data-name attribute when the search input changes.
+		searchInput.on( "input", function () {
+			const searchTerm = jQuery( this ).val().trim();
+			if ( searchTerm ) {
+				searchForm.attr( "data-name", searchTerm );
+			} else if ( isHomePage ) {
+				searchForm.attr( "data-name", "home" );
+			} else {
+				searchForm.attr( "data-name", pageTitle );
+			}
+		} );
+	} );
+}

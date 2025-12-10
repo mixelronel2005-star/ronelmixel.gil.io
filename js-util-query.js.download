@@ -1,0 +1,43 @@
+// This is for checking the query params in url
+window.queryUtils = (function (win) {
+  var getQueryParam = function (param) {
+    var searchParts = location.search.split('?');
+    if (searchParts.length > 1) {
+      //getting the & values
+      var ampersandParts = searchParts[1].split('&');
+      //loop through all the query params
+      for (var i = 0; i < ampersandParts.length; i++) {
+        //getting the values associated with param
+        var arr = ampersandParts[i].split('=');
+        if ((arr[0]).toLowerCase() === param.toLowerCase()) {
+          return arr[1];
+        }
+      }
+    }
+    return false;
+  };
+
+  return {
+    getQueryParam: getQueryParam
+  };
+})(window);
+
+/*
+getting the cookie.
+ */
+var getCookie = function (cname) {
+  var name = cname + "=";
+  var decodedCookie = decodeURIComponent(document.cookie);
+  var ca = decodedCookie.split(';');
+  for (var i = 0; i < ca.length; i++) {
+    var c = ca[i];
+    while (c.charAt(0) == ' ') {
+      c = c.substring(1);
+    }
+    if (c.indexOf(name) == 0) {
+      return c.substring(name.length, c.length);
+    }
+  }
+  return '';
+};
+

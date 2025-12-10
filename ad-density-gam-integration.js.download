@@ -1,0 +1,12 @@
+/**
+ * Send ad_density data to GAM.
+ */
+wp.hooks.addFilter('ads_global_targeting', 'tmbi_ad_density', function (global_targeting) {
+	let ad_density = wp.hooks.applyFilters('measured_ad_density', '');
+	let target_density = wp.hooks.applyFilters('tmbi_dai_target_density', '-1');
+
+	global_targeting.ad_density        = ad_density.toString() || '';
+	global_targeting.ad_density_target = target_density.toString() || '';
+
+	return global_targeting;
+});

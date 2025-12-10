@@ -1,0 +1,30 @@
+var pushlyConsentConfirmed = false;
+
+/**
+ * Confirms the consent to pushly if the user has accepted for the relevant cookie.
+ */
+function confirm_pushly_consent() {
+	if (pushlyConsentConfirmed ) {
+		return;
+	}
+
+	let isConsentGiven = wp.hooks.applyFilters( 'tccIsConsentGiven', false, 'tcc_functional' );
+	
+	if ( isConsentGiven ) {
+		pushly( 'confirm_consent' );
+		pushlyConsentConfirmed = true;
+	}
+}
+
+// Hook to Compliance and trigger on change.
+if ( 'undefined' !== typeof ( wp ) ) {
+	wp.hooks.addAction( 'cmp_loaded', 'tmbi/pushly', confirm_pushly_consent );
+}
+
+// Trigger consent checks on document ready.
+document.addEventListener( 'DOMContentLoaded', confirm_pushly_consent );
+
+// If window.load is missed, try triggering pushly again.
+if ( 'complete' === document.readyState || 'interactive' === document.readyState ) {
+	confirm_pushly_consent();
+}

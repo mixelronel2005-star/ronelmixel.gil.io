@@ -1,0 +1,134 @@
+/* global jQuery bumblebee_nav_2021_data Bumblebee_Nav_Drawer */
+
+var Bumblebee_Nav_Drawer_2021 = {
+	toggleNavDrawer: function() {
+		var $drawer = jQuery( '#nav-drawer' );
+		$drawer.toggleClass( 'show' );
+
+		if ( $drawer.hasClass( 'show' ) ) {
+			Bumblebee_Nav_Drawer.open( '#nav-drawer .menu-wrapper' );
+		} else {
+			Bumblebee_Nav_Drawer.close();
+		}
+	},
+	initialize: function() {
+		if ( jQuery( '.header-nav-2021' ).length ) {
+			return;
+		}
+
+		var dropDownMenu = jQuery( '.menu-hamburger-menu-container' );
+		dropDownMenu.addClass( 'header-nav-2021' );
+
+		Bumblebee_Nav_Drawer_2021.addAccountSubmenu();
+
+		jQuery( '#menu-item-my-account > a' ).on( 'click', Bumblebee_Nav_Drawer_2021.toggleVerticalSubMenu );
+
+		Bumblebee_Nav_Drawer_2021.showLoginMenuItemsAtTop();
+	},
+	addAccountSubmenu: function() {
+		var accountMenu = bumblebee_nav_2021_data.nav_drawer_menu.logged_in_submenu;
+		if ( ! accountMenu ) {
+			return;
+		}
+		var dropDownMenu = jQuery( '.menu-hamburger-menu-container' );
+
+		jQuery( accountMenu )
+			.prependTo( dropDownMenu.find( 'ul' ).eq( 0 ) );
+		jQuery( '#menu-item-my-account a[data-name="Log out"]' )
+			.closest( 'li' )
+			.addClass( 'log-out-link' );
+	},
+	toggleVerticalSubMenu: function( event ) {
+		var linkSelected = jQuery( event.currentTarget );
+		var parentMenu   = linkSelected.closest( 'ul.hamburger-menu-items' );
+		var menuItem     = linkSelected.closest( 'li' );
+		var subMenu      = linkSelected.next( 'div' ).find( 'ul' );
+		var isActive     = menuItem.hasClass( 'active' );
+
+		parentMenu.addClass( 'active' );
+
+		if ( ! isActive ) {
+			menuItem.addClass( 'active' );
+			subMenu.addClass( 'active' );
+		} else {
+			Bumblebee_Nav_Drawer_2021.closeVerticalSubMenu( menuItem, subMenu );
+		}
+
+		// Close submenu if the nav drawer gets closed.
+		jQuery( '.hamburger-close' ).on( 'click', function() {
+			Bumblebee_Nav_Drawer_2021.closeVerticalSubMenu( menuItem, subMenu );
+		} );
+
+		// Clear active state if user switches to a different submenu.
+		jQuery( 'ul.hamburger-menu-items > li' ).not( menuItem ).on( 'click', function () {
+			linkSelected.next( 'ul' )
+				.removeClass( 'active' )
+				.hide();
+		} );
+	},
+	closeVerticalSubMenu: function( menuItem, subMenu ) {
+		menuItem.removeClass( 'active' );
+		subMenu
+			.removeClass( 'active' )
+			.hide();
+	},
+	showLoginMenuItemsAtTop: function() {
+		var mainMenu = jQuery( '.header-nav-2021 ul' );
+		mainMenu.find( 'li.login-class' )
+			.detach()
+			.prependTo( mainMenu );
+	},
+	scrollTopForMenuChangeOnMobile: function() {
+		jQuery( '.header-nav-2021 ul li.menu-item-has-children' ).on( 'click', function() {
+			if( jQuery( window ).width() > 480 ) {
+				return;
+			}
+			jQuery( '.header-nav-2021' ).scrollTop( 0 );
+		} );
+	},
+	scrollStickyHeaderObserver: function() {
+		if ( ! ( 'IntersectionObserver' in window ) ) {
+			return;
+		}
+
+		var observer = new IntersectionObserver( function( entries ) {
+			// Get screen width to apply sticky header only on desktop.
+			if ( window.innerWidth < 1024 ) {
+				return;
+			}
+
+			// Do not apply sticky header on homepage.
+			const home = document.querySelector( 'body.home' );
+			if ( home ) {
+				return;
+			}
+
+			const fixedHeader = document.querySelector( '#header-wrapper .nav-wrapper' );
+			const recircStrip = document.querySelector( '.tmbi-recirc-strip-sticky-desktop' );
+
+			if ( entries[0].intersectionRatio === 0 ) {
+				fixedHeader.classList.add( 'fixed-header' );
+
+				recircStrip.style.top = fixedHeader.offsetHeight + 'px';
+			} else if ( entries[0].intersectionRatio === 1 ) {
+				fixedHeader.classList.remove( 'fixed-header' );
+			}
+		}, { threshold: [0, 0.5, 1] } );
+
+		observer.observe( document.querySelector( '.secondary-nav' ) );
+	}
+};
+
+
+jQuery( function( $ ) {
+	$( document ).off( 'click', '.hamburger-wrapper, .hamburger-close', Bumblebee_Nav_Drawer.toggleNavDrawer );
+	$( document ).on( 'click', '.hamburger-wrapper, .hamburger-close', Bumblebee_Nav_Drawer_2021.toggleNavDrawer );
+
+	Bumblebee_Nav_Drawer_2021.initialize();
+	Bumblebee_Nav_Drawer.close();
+
+	Bumblebee_Nav_Drawer_2021.scrollTopForMenuChangeOnMobile();
+
+	Bumblebee_Nav_Drawer_2021.scrollStickyHeaderObserver();
+	
+} );

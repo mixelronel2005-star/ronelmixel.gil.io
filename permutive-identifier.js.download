@@ -1,0 +1,136 @@
+/**
+ * Permutive Identifier.
+ *
+ * Passes additional user identities to Permutive with `permutive.identify`.
+ *
+ * @link https://developer.permutive.com/page/audience-connector#3-identities
+ *
+ * @package tmbi-permutive
+ */
+
+/* global wp, tmbi, queryUtils */
+
+var Permutive_Identifier = {
+	/**
+	 * Get all identities for the user and pass them to `permutive.identify`.
+	 */
+	identify: function() {
+		var identities = Permutive_Identifier.get_user_identities();
+
+		if ( ! identities.length ) {
+			return;
+		}
+
+		permutive.identify( identities );
+	},
+	/**
+	 * Get all identities for the current user.
+	 *
+	 * @returns {[]}
+	 */
+	get_user_identities: function() {
+		var identities         = [];
+		var identity_callbacks = {
+			'email_sha1': this.get_email_hash,
+			'TMCM': () => (typeof window.getSessionGUID === 'function' ? window.getSessionGUID() : ''),
+			'email_sha256':this.get_email_hash_sha256
+		};
+
+		for ( var id_tag in identity_callbacks ) {
+			if ( ! identity_callbacks.hasOwnProperty( id_tag ) ) {
+				continue;
+			}
+			var id = identity_callbacks[ id_tag ]();
+			if ( ! id ) {
+				continue;
+			}
+			identities.push(
+				{
+					'id': id,
+					'tag': id_tag,
+				}
+			);
+		}
+
+		return identities;
+	},
+	/**
+	 * Get the SHA-1 email hash for the current user.
+	 *
+	 * @returns {string}
+	 */
+	get_email_hash: function() {
+		if ( 'undefined' === typeof queryUtils ) {
+			return '';
+		}
+
+		var ehid = queryUtils.getQueryParam( 'ehid' );
+
+		if ( ehid ) {
+			document.cookie = 'Ehid=' + ehid + ';path=/;domain=.' + location.host;
+			return ehid;
+		}
+
+		if ( 'undefined' !== typeof getCookie && getCookie( 'Ehid' ) ) {
+			return getCookie( 'Ehid' );
+		}
+
+		return '';
+	},
+	/**
+	 * Get the internal GUID for the current user.
+	 *
+	 * @todo ideally this should be using the TMBI visitors API, but it loads in the footer and this script runs in the header. load visitors in head instead?
+	 *
+	 * @return {string}
+	 */
+	get_internal_user_id: function() {
+		if ( 'undefined' === typeof getCookie ) {
+			return '';
+		}
+
+		return getCookie( 'ID' );
+	},
+	/**
+	 * Get the SHA-256 email hash for the current user from local storage.
+	 *
+	 * @returns {string}
+	 */
+	get_email_hash_sha256: function() {
+
+		if(null === localStorage.getItem("user")){
+			return '';
+		}
+
+		var user = JSON.parse(localStorage.getItem("user"));
+
+		if ( 'undefined' === typeof user['email'] ) {
+			return '';
+		}
+
+		return user['email'];
+	},
+};
+
+wp.hooks.addAction(
+	'permutive_init',
+	'tmbi/permutive/identifier',
+	Permutive_Identifier.identify
+);
+
+// Add tmcm value to permutive page view data WPDT-12709.
+function addPermutivePageData( permutive_page_data ) {
+	if ( window.getSessionGUID ) {
+		permutive_page_data.tmcm = getSessionGUID();
+	}
+	return permutive_page_data;
+}
+wp.hooks.addFilter( 'permutive_page_data', 'permutive_data', addPermutivePageData );
+
+var permutive_page_data = wp.hooks.applyFilters( 'permutive_page_data', permutivePageSchema );
+
+wp.hooks.doAction('permutive_init');
+
+permutive.addon( 'web', {
+	"page": permutive_page_data
+} );

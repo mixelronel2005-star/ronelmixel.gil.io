@@ -1,0 +1,13 @@
+/* global jQuery */
+(function ($) {
+	var isIE = /(MSIE|Trident\/)/i.test(navigator.userAgent);
+	if (isIE) {
+		var message = $('#browser-install-message-body');
+		$('.header').before( message );
+		message.show();
+		$('#browser-install-message-body .close').one('click', function(e) {
+			e.preventDefault();
+			message.hide();
+		});
+	}
+}(jQuery));

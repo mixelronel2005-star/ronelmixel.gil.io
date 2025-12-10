@@ -1,0 +1,74 @@
+/* global jQuery*/
+jQuery(document).ready(function ($) {
+	var siteHeader = $('.header, .main-navigation'),
+		windowWidth = jQuery(window).width(),
+		page = get_page_name();
+
+	//WPDT-8451 : Remove sticky header on mobile from the following pages Currently its for toh fhm rd//
+	var removeStickyHeader = ['project', 'project-legacy', 'listicle', 'post', 'recipe'];
+	function removeStickyOnRecircMobile(page, windowWidth) {
+		siteHeader.addClass('sticky');
+		if (($.inArray(page, removeStickyHeader) > -1) && windowWidth <= 768) {
+			siteHeader.removeClass('sticky');
+		}
+	}
+
+	if (windowWidth < 480) {
+		siteHeaderSticky();
+	}
+
+	function siteHeaderSticky() {
+		var lastScrollTop = 0;
+		$(window).scroll(function () {
+			var st = window.pageYOffset || document.documentElement.scrollTop;
+			if (st <= 180) {
+				siteHeader.removeClass('sticky');
+			} else if (st > 160 && st > lastScrollTop) { //downscroll check
+				if ((page === 'page') && ($('body').hasClass('page-template-page-sandbox-template') && (windowWidth <= 768))) {
+					siteHeader.addClass('sticky');
+				} else {
+					siteHeader.removeClass('sticky');
+				}
+			} else { // upscroll
+				removeStickyOnRecircMobile(page, windowWidth); //WPDT-7508
+			}
+			lastScrollTop = st;//check current scrolltop v/s previous
+		});
+	}
+
+	function get_page_name() {
+		var page_name = '';
+		var body_select = $('body');
+		if (body_select.hasClass('home')) {
+			page_name = 'homepage';
+		} else if (body_select.hasClass('archive')) {
+			page_name = 'hubs';
+		} else if (body_select.hasClass('page')) {
+			page_name = 'page';
+		} else {
+			var class_match = document.body.className.match(/(^|\s)single-(.*?)( |$)/);
+			if (class_match) {
+				page_name = class_match[2];
+			}
+			if (page_name === 'listicle' || page_name === 'collection') {
+				page_name = body_select.hasClass('slideshow-view') ? 'slideshow' : 'listicle';
+			}
+		}
+		return page_name;
+	}
+
+});
+
+// Logos for Native
+jQuery(document).ready(function ($) {
+	$(window).scroll(function () {
+		if ($(window).scrollTop() > 126) {
+			$('.sticky-logo').addClass('show-logo');
+			$('.with_sticky_header').addClass('show-logo');
+		}
+		else {
+			$('.sticky-logo').removeClass('show-logo');
+			$('.with_sticky_header').removeClass('show-logo');
+		}
+	});
+});

@@ -1,0 +1,152 @@
+/**
+ * Method to get the ad markup
+ * 
+ * @param {string} id Values like ABC,123, AB123, etc.
+ * @param {object} options Object of options for the ad
+ * @param {string} defaultClasses Default class for wrapper
+ * 
+ * @returns {string} HTML markup for the ad
+ */
+function tmbiDAIGetAdMarkup ( id, options, defaultClasses = '' ) {
+	if ( tmbiDAIIsServiceBlocked() ) {
+		throw new Error( 'DAI Service is blocked.' );
+	}
+
+	// check if options is empty.
+	if ( !options ) {
+		throw new Error( 'DAI Widget is not configured.' );
+	}
+	if ( !options[ 'slot-name' ] ) {
+		throw new Error( 'DAI Slot name is required.' );
+	}
+
+
+	if ( wp.hooks.applyFilters( 'exclude_ad_slot', false, options[ 'slot-name' ] ) ) {
+		return '';
+	}
+
+	let adClass = options.class || '';
+	delete options.class;
+	let classList = [ 'ad', adClass ].join( ' ' );
+	classList = classList.trim();
+
+	let adOptions = wp.hooks.applyFilters( 'ad_options', options );
+	adOptions[ 'slot-name' ] = '/' + tmbi_ad_data.ad_unit_three + '/' + id;
+
+	let glideOnDesktop = !!adOptions[ 'glider-effect-desktop' ];
+	let glideOnMobile = !!adOptions[ 'glider-effect-mobile' ];
+	let isSticky = !!adOptions[ 'is-sticky' ];
+
+	if ( !adOptions[ 'responsive-sizes' ] || ( !adOptions[ 'responsive-sizes' ].desktop && !adOptions[ 'responsive-sizes' ].large_screen ) ) {
+		defaultClasses += ' desktop-hide';
+	}
+
+	if ( !adOptions[ 'responsive-sizes' ] || !adOptions[ 'responsive-sizes' ].mobile ) {
+		defaultClasses += ' hide-on-mobile';
+	}
+
+	if ( adOptions[ 'wrapper-classes' ] ) {
+		defaultClasses += ' ' + adOptions[ 'wrapper-classes' ];
+	}
+
+	defaultClasses = defaultClasses.trim();
+
+	let wrapperClasses = tmbiDAIGetAdWrapperClasses( defaultClasses, glideOnDesktop, glideOnMobile, isSticky );
+
+	let heightStyle = '';
+	if ( adOptions[ 'height' ] ) {
+		heightStyle = ` style="height: ${ adOptions[ 'height' ] }px"`;
+	}
+
+	let markup = `<div class="${ wrapperClasses }"${ heightStyle }>`;
+
+	if ( isSticky ) {
+		markup += '<div class="stickied-ad">';
+	}
+
+	let adId = tmbiDAIGetStaticDivId( adOptions, id );
+
+	// Set targetting for DAI ads as DAI=y
+	adOptions[ 'targeting' ] = adOptions[ 'targeting' ] || {};
+	adOptions[ 'targeting' ][ 'DAI' ] = 'y';
+
+	tmbiDAILog( adOptions );
+
+	markup += `<div id="${ adId }" class="${ classList }" ${ tmbiDAIAdOptionsToAttributes( adOptions ).join( ' ' ) }></div>`;
+
+	if ( isSticky ) {
+		markup += '</div>';
+	}
+
+	markup += '</div>';
+
+	return markup;
+}
+
+/**
+ * Method to convert ad options to attributes
+ * 
+ * @param {object} adOptions Object of options for the ad
+ * 
+ * @returns {string} String of attributes
+ */
+function tmbiDAIAdOptionsToAttributes ( adOptions ) {
+	return Object.keys( adOptions ).map( key => {
+		let attributeName = `data-ad-${ key.replace( /[_ ]/g, '-' ) }`;
+		let value = adOptions[ key ];
+
+		if ( typeof value === 'boolean' ) {
+			return value ? attributeName : '';
+		} else if ( Array.isArray( value ) || typeof value === 'object' ) {
+			return `${ attributeName }='${ JSON.stringify( value ) }'`;
+		} else {
+			return `${ attributeName }="${ value }"`;
+		}
+	} ).filter( Boolean );
+}
+
+/**
+ * Method to get the ID for ad div
+ * 
+ * @param {object} adOptions Object of options for the ad
+ * @param {string} id ID for the ad
+ * 
+ * @returns {string} New ID for the ad
+ */
+function tmbiDAIGetStaticDivId ( adOptions, id ) {
+	let slotNameParts = adOptions[ 'slot-name' ].split( '/' );
+	let adId = slotNameParts[ 2 ] || slotNameParts[ 1 ] || id;
+	return 'dai-' + adId.replaceAll( '_', '-' );
+}
+
+/**
+ * Method to get class for ad wrapper div
+ * 
+ * @param {string} defaultClasses Default classes or ad wrapper div
+ * @param {boolean} glideOnDesktop Status of glide on desktop
+ * @param {boolean} glideOnMobile Status of glide on mobile
+ * @param {boolean} isSticky Is sticky enabled or not
+ * 
+ * @returns {string} Classes of ad wrappper div
+ */
+function tmbiDAIGetAdWrapperClasses ( defaultClasses, glideOnDesktop, glideOnMobile, isSticky ) {
+	let wrapperClasses = 'ad-container-wrapper dai-ad-wrapper';
+
+	if ( isSticky ) {
+		wrapperClasses += ' sticky-ad-container';
+	}
+
+	if ( glideOnDesktop ) {
+		wrapperClasses += ' glide-on-desktop';
+	}
+
+	if ( glideOnMobile ) {
+		wrapperClasses += ' glide-on-mobile';
+	}
+
+	if ( defaultClasses ) {
+		wrapperClasses += ` ${ defaultClasses }`;
+	}
+
+	return wrapperClasses;
+}

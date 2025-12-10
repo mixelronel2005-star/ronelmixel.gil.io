@@ -1,0 +1,186 @@
+/* global jQuery, Permutive_Identifier */
+/**
+ * Encrypting user email on signup and set in local database
+ */
+
+/**
+ * Footer and bounce exchange click button with respective class and id
+ */
+jQuery( document.body ).on( 'click', '#subscribe-footer', set_footer_newsletter_email ).on( 'click', '.bx-input[name="email"]', set_bx_email );
+
+/**
+ * Sidebar newsletter signup button click with respective class. 
+ */
+jQuery( document.body ).on( 'click', '#subscribe', set_sidebar_newsletter_email );
+
+/**
+ * Get a value of user's email for footer
+ */
+function set_footer_newsletter_email() {
+	var footer_email = jQuery( '#email-footer' ).val();
+	set_users_email_in_local_data( footer_email );
+}
+
+/**
+ * Get a value of user's email from sidebar.
+ */
+function set_sidebar_newsletter_email() {
+	var email = jQuery( '#email' ).val();
+	set_users_email_in_local_data( email );
+}
+
+/**
+ * Set bounce exchange email after click on submit button
+ */
+function set_bx_email() {
+	jQuery( '.bx-button' ).click(
+		function() {
+			var bx_email = jQuery( '.bx-input[name="email"]' ).val();
+			set_users_email_in_local_data( bx_email );
+		}
+	);
+}
+
+/**
+ * Set a value of user's email from us brand's(newsletter signup pages).
+ *
+ * @param {*} event
+ */
+function set_email_for_us_brands ( event ) {
+	if ( event.data.site ) {
+		set_users_email_in_local_data( event.data.email );
+	}
+}
+
+( function () {
+	if ( window.addEventListener ) {
+		window.addEventListener( 'message', set_email_for_us_brands );
+	} else {
+		window.attachEvent( 'onmessage', set_email_for_us_brands );
+	}
+} )( jQuery );
+
+/**
+ * Set a value of user's email to local storage and send it to permutive.
+ *
+ * @param {*} input_email
+ * @returns
+ */
+function set_users_email_in_local_data( input_email ) {
+	var hashed_sha_256 = '';
+	var hashed_sha_1   = '';
+	if ( typeof input_email !== 'undefined' && input_email !== null && input_email !== '' ) {
+		var encoded_string = new TextEncoder().encode( input_email );
+		crypto.subtle.digest( 'SHA-256', encoded_string ).then(
+			function ( dataBuffer ) {
+				hashed_sha_256 = hex_to_string( dataBuffer );
+				if ( '' === hashed_sha_256 ) {
+					return;
+				}
+				update_email_in_local_storage( hashed_sha_256 );
+
+				crypto.subtle.digest( 'SHA-1', encoded_string ).then(
+					function ( dataBuffer ) {
+						hashed_sha_1 = hex_to_string( dataBuffer );
+						if ( '' === hashed_sha_1 ) {
+							return;
+						}
+						update_ehid_in_cookie( hashed_sha_1 );
+						if ( typeof Permutive_Identifier !== 'undefined' && jQuery.isFunction( Permutive_Identifier.identify ) ) {
+							Permutive_Identifier.identify();
+						}
+					}
+				);
+			}
+		);
+	}
+}
+
+/**
+ * Set Ehid cookie.
+ *
+ * @param {*} hashed_value
+ * @returns
+ */
+function update_ehid_in_cookie( hashed_value ) {
+	document.cookie = 'Ehid=' + hashed_value + ';path=/;domain=.' + location.host;
+}
+
+/**
+ * Convert arraybuffer to string.
+ *
+ * @param {*} hash_buffer_string
+ * @returns
+ */
+function hex_to_string( hash_buffer_string ) {
+	var hex_codes = [];
+	var view      = new DataView( hash_buffer_string );
+
+	for ( var i = 0; i < view.byteLength; i += 4 ) {
+		var value        = view.getUint32( i );
+		var string_value = value.toString( 16 );
+		var padding      = '00000000';
+		var padded_value = ( padding + string_value ).slice( -padding.length );
+		hex_codes.push( padded_value );
+	}
+	return hex_codes.join( '' );
+}
+
+/**
+ * Upadte hashed email in local database.
+ *
+ * @param {*} hashed_email
+ */
+function update_email_in_local_storage( hashed_email ) {
+	var user = JSON.parse( localStorage.getItem( 'user' ) );
+	if ( user == null ) {
+		user = {};
+	}
+	user.email = hashed_email;
+	localStorage.setItem( 'user', JSON.stringify( user ) );
+}
+
+
+jQuery( document ).ready( function() {
+	check_and_update_permutive_email_hash();
+} );
+
+/**
+ * Checks for Permhash in the URL and processes the Permutive call.
+ */
+function check_and_update_permutive_email_hash() {
+	
+	// Return if Permutive functions are not available.
+	if ( typeof Permutive_Identifier === 'undefined' || ! jQuery.isFunction( Permutive_Identifier.identify ) ) {
+		return;	
+	}
+
+	// Get the permutive email hash.
+	var permutive_email_hash = get_permutive_hash_from_url();
+	
+	if ( ! permutive_email_hash ) {
+		return;
+	}
+	// Update the hash in the localstorage.
+	update_email_in_local_storage( permutive_email_hash );
+
+	// Call Prmutive Identifier.
+	Permutive_Identifier.identify();
+}
+
+/**
+ * Extracts Permutive Email hash from the URL.
+ */
+function get_permutive_hash_from_url() {
+	var perutive_query_string = window.location.search;
+	var permutive_url_params  = new URLSearchParams( perutive_query_string );
+
+	// Check if _PermHash is set in the URL.
+	if ( ! permutive_url_params.has( '_PermHash' ) ) {
+		return false;
+	}
+	
+	// Return the _PermHash available from URL.
+	return permutive_url_params.get( '_PermHash' );
+}
+

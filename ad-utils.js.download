@@ -1,0 +1,172 @@
+/**
+ * Method to get query param value
+ * 
+ * @param {string} param Param name
+ * 
+ * @returns {string|URLSearchParams} Param value or URLSearchParams object
+ */
+function tmbiDAIGetQueryParam( param = null ) {
+	if ( null === param || '' === param ) {
+		throw new Error( 'Param name is required' );
+	}
+
+	const searchParams = new URLSearchParams( window.location.search );
+	return searchParams.get( param );
+}
+
+/**
+ * Method to check if debug mode is enabled
+ */
+function tmbiDAIIsDebugMode() {
+	return tmbiDAIGetQueryParam( 'ad_debug' ) === 'true';
+}
+
+/**
+ * Method to get target density.
+ * 
+ * @returns {number} Target density
+ */
+function tmbiDAIGetTargetDensity() {
+	let targetDensity = tmbiDAIGetQueryParam( 'td' );
+
+	if ( null === targetDensity || isNaN( targetDensity ) || 'undefined' === targetDensity ) {
+		targetDensity = daiSettings.target_density;
+	}
+
+	targetDensity = parseInt( wp.hooks.applyFilters( 'tmbi_dai_target_density', targetDensity ) );
+
+	if ( 50 < targetDensity ) {
+		tmbiDAILog( `Warning: Target density is ${targetDensity}. Max Target Density can be 50` );
+		targetDensity = 50;
+	}
+	if ( 'undefined' === targetDensity || isNaN( targetDensity ) || null === targetDensity ) {
+		throw new Error( `Target density is ${targetDensity}. Can not perform Ad insertion dynamically.` );
+	}
+
+	return targetDensity;
+}
+
+/**
+ * Method to get rail ad cadence.
+ * 
+ * @returns {number} Rail ad cadence
+ */
+function tmbiDAIGetRailAdCadence() {
+	let railAdCadence = tmbiDAIGetQueryParam( 'rac' );
+
+	if ( null === railAdCadence || isNaN( railAdCadence ) || 'undefined' === railAdCadence ) {
+		railAdCadence = daiSettings.rail_ad_cadence;
+	}
+
+	railAdCadence = parseInt( wp.hooks.applyFilters( 'tmbi_dai_rail_ad_cadence', railAdCadence ) );
+
+	if ( 'undefined' === railAdCadence || isNaN( railAdCadence ) || null === railAdCadence || 0 === railAdCadence ) {
+		throw new Error( `Rail Ad Cadence is ${railAdCadence}. Can not perform Ad insertion dynamically.` );
+	}
+
+	return railAdCadence;
+}
+
+/**
+ * Method to get view port distance.
+ *
+ * @returns {number} View port distance
+ */
+function tmbiDAIGetViewPortDistance(){
+	let vpDistance = tmbiDAIGetQueryParam( 'vpd' );
+
+	if ( null === vpDistance || isNaN( vpDistance ) || 'undefined' === vpDistance ) {
+		vpDistance = daiSettings.distance_between_ads;
+	}
+
+	vpDistance = parseFloat( wp.hooks.applyFilters( 'tmbi_dai_vp_distance', vpDistance ) );
+
+	if ( 'undefined' === vpDistance || 0 === vpDistance || isNaN( vpDistance ) || null === vpDistance ) {
+		throw new Error( `Viewport distance is ${vpDistance}. Cannot perform Ad insertion dynamically.` );
+	}
+
+	return vpDistance;
+}
+
+/**
+ * Get Ad Slot Height based on breakpoint.
+ */
+function tmbiDAIGetAdSlotHeight(){
+	// Check screen width.
+	let adSlotHeight = 0;
+	let screenWidth  = window.innerWidth;
+
+	if ( 480 >= screenWidth ) {
+		adSlotHeight = 250;
+	} else {
+		adSlotHeight = 110;
+	}
+
+	adSlotHeight = wp.hooks.applyFilters( 'tmbi_dai_ad_slot_height', adSlotHeight );
+	return adSlotHeight;
+}
+
+
+/**
+ * Method to log DAI events
+ */
+function tmbiDAILog() {
+	const args = [...arguments];
+
+	if ( tmbiDAIIsDebugMode() ) {
+		// Check if args have Warning as string.
+		if ( args.some( arg => typeof arg === 'string' && arg.includes( 'Warning' ) ) ) {
+			console.warn( 'Ad DAI:', ...args );
+		} else {
+			console.log( 'Ad DAI:', ...args );
+		}
+	}
+
+	// Check if daiData exists and capture errors.
+	if ( 'undefined' !== typeof daiData ) {
+		const errorArgument = args.find( arg => typeof arg === 'string' && arg.includes( 'Error' ) );
+
+		if ( errorArgument ) {
+			daiData['adsError'] = errorArgument;
+		}
+	}
+}
+
+/**
+ * Method to check if DFP service is blocked
+ * 
+ * @returns {boolean} True if DFP service is blocked, false otherwise
+ */
+function tmbiDAIIsServiceBlocked() {
+	let blockedServices      = tmbiDAIGetQueryParam( 'blockService' );
+	let blockedServicesArray = blockedServices ? blockedServices.split( ',' ) : [];
+
+	return blockedServicesArray.includes( 'DFP' );
+}
+
+/**
+ * Method to get all visible content ad containers.
+ */
+function tmbiDAIGetContentAd( content_selector = '.post-body' ) {
+	let ad_selector = content_selector + ' .ad-container-wrapper';
+
+	// use document.querySelectorAll to get all ad containers.
+	let adContainers = document.querySelectorAll( ad_selector );
+	if ( 0 === adContainers.length ) {
+		tmbiDAILog( 'No ad containers found.' );
+		return [];
+	}
+
+	// Filter out rail ads and those with display none.
+	let contentAds = Array.from( adContainers ).filter( ad => {
+		let computedStyle = window.getComputedStyle( ad );
+		return !ad.classList.contains( 'ad-type-rail' ) && computedStyle.display !== 'none';
+	} );
+
+	if ( contentAds.length === 0 ) {
+		tmbiDAILog( 'No visible ad containers found.' );
+		return [];
+	}
+
+	return contentAds;
+}

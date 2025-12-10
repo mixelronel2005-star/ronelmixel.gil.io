@@ -1,0 +1,89 @@
+/**
+ * Initialize the CM Ribbon with the provided configuration.
+ *
+ * @param {*} cmRibbonConfig - The configuration object for the CM Ribbon.
+ * @returns {void}
+ */
+function initCMRibbon( cmRibbonConfig ) { // eslint-disable-line no-unused-vars
+	// Ensure the ribbon element exists.
+	const rootStyles = getComputedStyle(document.documentElement);
+	const cmRibbonWrap = document.querySelector( '.info-bar' );
+	const cmRibbon = document.querySelector( '.cm-ribbon' );
+	const headerWrap = document.querySelector( '#header-wrapper .nav-wrapper.fixed-header' );
+	const primaryNav = document.querySelector( '#header-wrapper .fixed-header .primary-nav' );
+	const cnx_player = document.querySelector( '.right-rail .cnx-inline-player-wrapper' );
+	const recircStrip = document.querySelector( '.tmbi-recirc-strip-sticky-desktop' );
+
+	if ( ! cmRibbon ) {
+		return;
+	}
+
+	if ( 'undefined' === typeof cmRibbonConfig ) {
+		cmRibbon.style.display = 'none';
+		cmRibbonWrap.style.display = 'none';
+		return;
+	}
+
+	// Set view link URL for ad impression tracking.
+	const viewLinkElem = document.getElementById( 'cm-ribbon-img-view' );
+	if ( viewLinkElem && 'undefined' !== typeof cmRibbonConfig.viewURL ) {
+		viewLinkElem.src = cmRibbonConfig.viewURL;
+	}
+
+	// Set promo text.
+	const promoTextElem = cmRibbon.querySelector( '.cm-ribbon-text' );
+	if ( promoTextElem && 'undefined' !== typeof cmRibbonConfig.promoText ) {
+		promoTextElem.textContent = cmRibbonConfig.promoText;
+	}
+	if ( 'undefined' !== typeof cmRibbonConfig.textColor && cmRibbonConfig.textColor ) {
+		promoTextElem.style.color = cmRibbonConfig.textColor;
+	}
+
+	// Set CTA text and URL.
+	const ctaElem = cmRibbon.querySelector( '.cm-ribbon-cta' );
+	if ( ctaElem && 'undefined' !== typeof cmRibbonConfig.ctaText && 'undefined' !== typeof cmRibbonConfig.ctaUrl ) {
+		ctaElem.textContent = cmRibbonConfig.ctaText;
+		ctaElem.href = cmRibbonConfig.ctaUrl;
+		promoTextElem.href = cmRibbonConfig.ctaUrl;
+
+		if ( 'undefined' !== typeof cmRibbonConfig.textColor && cmRibbonConfig.textColor ) {
+			ctaElem.style.color = cmRibbonConfig.textColor;
+		}
+	}
+
+	// Apply background and text colors if specified.
+	if ( 'undefined' !== typeof cmRibbonConfig.backgroundColor && cmRibbonConfig.backgroundColor ) {
+		cmRibbonWrap.style.backgroundColor = cmRibbonConfig.backgroundColor;
+	} else {
+		// set background to root var --brand-color-primary if no background color is provided
+		const brandColorPrimary = rootStyles.getPropertyValue('--brand-color-primary').trim();
+		cmRibbonWrap.style.backgroundColor = brandColorPrimary;
+	}
+
+	// Hide Exit button if configured.
+	const closeButton = cmRibbon.querySelector( '.cm-ribbon-close' );
+	if ( closeButton ) {
+		if ( 'undefined' !== typeof cmRibbonConfig.showCloseButton && true !== cmRibbonConfig.showCloseButton ) {
+			closeButton.style.display = 'none';
+		}
+
+		closeButton.addEventListener( 'click', function () {
+			if ( primaryNav ) {
+				primaryNav.style.paddingTop = '16px';
+			}
+
+			if ( cnx_player ) {
+				cnx_player.style.top = headerWrap ?  headerWrap.offsetHeight + 'px' : '80px';
+			}
+
+			if ( recircStrip ) {
+				recircStrip.style.top = headerWrap ?  (headerWrap.offsetHeight) + 'px' : '80px';
+			}
+
+			cmRibbon.style.display = 'none';
+			cmRibbonWrap.style.display = 'none';
+		});
+	}
+
+	cmRibbon.style.display = 'block';
+}

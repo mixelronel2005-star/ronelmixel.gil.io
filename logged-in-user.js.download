@@ -1,0 +1,124 @@
+/* global  jQuery, wp, tmbi, logged_in_user_data, fusion_logout, fusion_is_logged_in, get_fusion_login_url */
+
+var $ = jQuery;
+
+document.addEventListener('DOMContentLoaded', function () {
+	if ( 'undefined' === typeof ( fusion_logout ) || 'undefined' === typeof ( fusion_is_logged_in )) {
+		return;
+	}
+
+	var hamSecMenu = $('.menu-logged-in-menu-container');
+	var userName = $('.logged-username');
+	var bodyElem = $('body');
+	var footerLogin = $('.menu-item.footer-login a');
+
+	userName.textContent = ''; // empty the name if any.
+
+	// Redirect to Sign In if user logs out on a page only meant for logged in users (or pages from the Reset Password process), otherwise Refresh
+	var redirectOrReloadAfterLogout = function() {
+		var loggedInOnlyOrResetPages = ['/success-screen/', '/reset-email-sent/', '/recipes/add/'];
+		var currentPage = window.location.pathname;
+		var index = loggedInOnlyOrResetPages.indexOf( currentPage );
+		if ( index !== -1 ) {
+			// Was on a page only accessible to logged in users, return to to login page
+			window.location.href = '/sign-in/';
+		} else {
+			// Return to same page, remove query strings if they had logged in via social sign-on
+			window.location.href = window.location.href.split('?')[0];
+		}
+	};
+
+	// Check if the logged-in user is on a page only meant for visitors
+	var isOnVisitorsOnlyPage = function() {
+		var visitorsOnlyPages = ['/sign-in', '/reset-password', '/reset-email-sent', '/set-new-password'];
+		var currentPage = window.location.pathname;
+		var index = visitorsOnlyPages.indexOf ( currentPage );
+		return index === -1;
+	};
+
+	if ( fusion_is_logged_in() && '/set-new-password/' === window.location.pathname ) {
+		fusion_logout();
+	} else if ( fusion_is_logged_in() ) {
+		hamSecMenu.show();
+		bodyElem.addClass('logged-in-user');
+
+		// If user is logged in, change footer login class and text to log out instead.
+		footerLogin
+			.addClass('log-out-link')
+			.removeClass('footer-login')
+			.html(logged_in_user_data.strings.logout);
+
+		// on click of logout button user should be logged out.
+		bodyElem.on('click', '.log-out-link, .log-out-link > a', function (e) {
+			e.preventDefault();
+			fusion_logout();
+			return;
+		});
+
+		wp.hooks.addAction( 'tmbi.visitor.logged_out', 'tmbi/bumblebee/logged-in-user', redirectOrReloadAfterLogout );
+
+		var user       = tmbi.visitor.get_user();
+		var screenName = user.profile.username;
+		if (screenName.length >= 35) {
+			screenName = screenName.substr(0, 35);
+		}
+		userName.text(screenName);
+		var my_newsletter = $('.menu-logged-in-menu-container li>a:contains("My Newsletters")');
+		if (my_newsletter && my_newsletter.length && window.getCookie('epid')) {
+			var href = my_newsletter.attr('href').concat('&ehid=' + window.getCookie('epid'));
+			my_newsletter.attr('href', href);
+		}
+
+		// hide all the login links if user is logged in.
+		$('.hide-if-logged-in, .header-login-link, .subscribe-header-cta.appears-on-stick').hide();
+
+		// User is already logged-in and accessing a page only meant for visitors, show message to return or logout
+		if ( isOnVisitorsOnlyPage() ) {
+			$('.tab1, .tab2').children().hide();
+			$('#already-logged-in-msg').show();
+		}
+
+	} else {
+		// This is for recipe template to replace the link with current url along the redirection url attached to it.
+		$( '.login-verify' ).each( function() {
+			$(this).attr('href', get_fusion_login_url() );
+		});
+
+		/**
+		 * Initiate the login flow when the user clicks "Sign up to post"
+		 * in the OpenWeb widget.
+		 */
+		var handleOpenWebLogin = function() {
+			window.location.href = get_fusion_login_url();
+		};
+
+		document.addEventListener( 'spot-im-login-start', handleOpenWebLogin );
+	}
+
+	// This is to make sure to add the logged in menu to hamburger menu as this added by slinky js later.
+	var menuContainer = $('.menu-hamburger-menu-container > ul');
+	var loggedInMenu = $('.hamburger-wrapper .menu-logged-in-menu-container');
+	if (loggedInMenu.length) {
+		loggedInMenu.appendTo(menuContainer);
+	}
+
+	$('.login-class a').on('click', function (e) {
+		e.preventDefault();
+		if ( fusion_is_logged_in() ) {
+			fusion_logout();
+			return;
+		} else{
+			window.location.href = get_fusion_login_url();
+		}
+	});
+
+	$('.footer-login a').on('click', function (e) {
+		e.preventDefault();
+		if ( fusion_is_logged_in() ) {
+			fusion_logout();
+			return;
+		} else{
+			window.location.href = get_fusion_login_url();
+		}
+	});
+});

@@ -1,0 +1,141 @@
+/**
+ * Calculates sum of all ad units height in content well.
+ * We are not considering rail ads here.
+ * Ad container height is considered for calculations.
+ * @param {string} content_selector Content well selector.
+ * @returns {integer} ads_height Sum of all ad units height.
+ */
+function tad_calculate_total_ads_height ( content_selector ) {
+	let ads_height = 0;
+
+	let ads = tmbiDAIGetContentAd( content_selector );
+
+	if ( 0 === ads.length ) {
+		return 0;
+	}
+
+	ads.forEach( function ( ad ) {
+		let ad_height = jQuery( ad ).outerHeight();
+		if ( ad_height > 0 ) {
+			ads_height += ad_height;
+		}
+	} );
+
+	return ads_height;
+}
+
+/**
+ * Calculate Content height for listicle.
+ * @param {integer} content_height 
+ * @returns 
+ */
+function tad_calculate_listicle_content_height ( content_height ) {
+	let after_content_selector = document.querySelectorAll( '.content-wrapper > section:nth-last-child(-n+2)' );
+
+	if ( typeof after_content_selector === 'undefined' || after_content_selector.length === 0 ) {
+		return content_height;
+	}
+
+	let after_content_height = 0;
+
+	let firstSection  = after_content_selector[ 0 ] ?? null;
+	let secondSection = after_content_selector[ 1 ] ?? null;
+
+	// Check if the first section contains '.author-footer'.
+	if ( firstSection && firstSection.querySelector( '.author-footer' ) ) {
+		after_content_height += jQuery( firstSection ).outerHeight();
+	}
+
+	// Check if the second section has the '.revcontent-wrapper' class and exclude it.
+	if ( secondSection && secondSection.querySelector( '.listicle-after-content' ) || secondSection && secondSection.querySelector( '.after-content' ) ) {
+		after_content_height += jQuery( secondSection ).outerHeight();
+	}
+
+	// If the total height exceeds the content height, return content height.
+	if ( after_content_height > content_height ) {
+		return content_height;
+	}
+
+	// Subtract the calculated height from content_height.
+	content_height -= after_content_height;
+	return content_height;
+}
+
+/**
+ * Calculate ad density.
+ * @param {Object} measured_density 
+ * @returns 
+ */
+function tad_calculate_ad_density () {
+	let measured_density = {};
+	let ads_height       = -1;
+	let content_selector = '.'+ ad_density_data.content_well_selector;
+
+	if ( tmbiDAIIsDebugMode() ) {
+		jQuery( content_selector ).css( 'border', '2px solid green' );
+	}
+
+	let content_height = jQuery( content_selector ).height(); // CLS shift is not considered here.
+
+	if ( 'listicle' === ad_density_data.content_type || 'project' === ad_density_data.content_type ) {
+		content_height = tad_calculate_listicle_content_height( content_height );
+	}
+
+	if ( 0 === content_height || undefined === content_height || null === content_height ) {
+		measured_density = {
+			type: 'error',
+			message: 'Content height is zero.',
+			ads_height: ads_height,
+			content_height: content_height,
+			density: -1
+		};
+
+		tmbiDAILog( measured_density );
+
+		return measured_density;
+	}
+
+	try {
+		ads_height = tad_calculate_total_ads_height( content_selector );
+	} catch ( error ) {
+		measured_density = {
+			type: 'error',
+			message: error.message,
+			ads_height: 0,
+			content_height: content_height,
+			density: 0
+		};
+
+		tmbiDAILog( measured_density );
+
+		return measured_density;
+	}
+
+	// Calculate ad density.
+	let ad_density = Math.round( ads_height * 100 / content_height );
+
+	measured_density = {
+		type: 'dom_and_ad_containers',
+		ads_height: ads_height,
+		content_height: content_height,
+		density: ad_density
+	};
+
+	tmbiDAILog( measured_density );
+
+	return measured_density;
+}
+
+document.addEventListener( 'DOMContentLoaded', function () {
+	wp.hooks.addFilter( 'measured_ad_density', 'tmbi_ad_density', function ( measured_density ) {
+		let ad_density = tad_calculate_ad_density();
+
+		if ( undefined === ad_density.density ) {
+			return measured_density;
+		}
+
+		measured_density = ad_density.density;
+
+		return measured_density;
+	} );
+} );

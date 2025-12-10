@@ -1,0 +1,251 @@
+var tmbiBytesObserverInitialized = false;
+var tmbiBytesScriptsAdded = false;
+const tmbiBytesDefaultVpd = 0;
+const tmbiBytesIntsecObsDefaultOffset = 0;
+const tmbiBytesIntsecObsThreshold = 0;
+const tmbiBytesLazyLoadData = {
+	observerOffset: null,
+	observerThreshold: tmbiBytesIntsecObsThreshold,
+	viewportHeight: null,
+	vpd: null,
+};
+
+/**
+ * Initialize Intersection Observer.
+ *
+ * @returns {void}
+ */
+function tmbiBytesInitObserver() {
+	
+	if ( tmbiBytesObserverInitialized ) {
+		return;
+	}
+
+	let bytesWidgets = document.querySelectorAll( '.tmbi-bytes-widget' );
+	if ( ! bytesWidgets || 0 === bytesWidgets.length ) {
+		console.error( 'No TMBI Bytes widgets found on the page.' );
+		return;
+	}
+
+	if ( 'undefined' === typeof tmbiBytesLazyLoadSettings ) {
+		console.error( 'tmbiBytesLazyLoadSettings is not defined properly.' );
+		return;
+	}
+
+	// Check if property, siteId, and ad_unit_path are defined in ads_global_targeting
+	if ( ! ads_global_targeting.hasOwnProperty('property') || 
+		 ! ads_global_targeting.hasOwnProperty('siteId') ||
+		 ! ads_global_targeting.hasOwnProperty('ad_unit_path') ) {
+		console.error( 'ads_global_targeting does not contain required properties: property, siteId, or ad_unit_path.' );
+		return;
+	}
+
+	if ( 'undefined' === typeof IntersectionObserver ) {
+		console.error( 'IntersectionObserver is not supported in this browser. Could not lazy load bytes.' );
+		tmbiBytesLazyLoadSettings.lazyLoadEnabled = 0;
+		tmbiBytesLoadScript();
+		return;
+	}
+
+	let offset = tmbiBytesCalculateIntsObsOffset();
+	
+	bytesWidgets.forEach( bytesWidget => {
+		try {
+			tmbiBytesCreateObserver( bytesWidget, offset, tmbiBytesIntsecObsThreshold );
+			tmbiBytesObserverInitialized = true;
+		} catch( error ) {
+			console.error( 'Error initializing TMBI Bytes widget:', error );
+		}
+	} );
+}
+
+/**
+ * Get the viewport distance (VPD) value from settings.
+ * If the value is not a valid number, it returns the default value.
+ * The VPD is the percentage of the viewport height to set root margin for Intersection Observer.
+ *
+ * @returns {number} The VPD value.
+ */
+function tmbiBytesGetVpdValue() {
+	let bytesVpd = tmbiBytesDefaultVpd;
+
+	if ( ads_global_targeting.platform && tmbiBytesLazyLoadSettings.vpd && tmbiBytesLazyLoadSettings.vpd[ ads_global_targeting.platform ] ) {
+		bytesVpd = tmbiBytesLazyLoadSettings.vpd[ ads_global_targeting.platform ];
+	}
+
+	bytesVpd = Number( bytesVpd );
+
+	if ( isNaN( bytesVpd ) ) {
+		console.error( 'Invalid VPD value. Using default value of ' + tmbiBytesDefaultVpd );
+		bytesVpd = tmbiBytesDefaultVpd;
+	}
+
+	tmbiBytesLazyLoadData.vpd = bytesVpd;
+
+	return bytesVpd;
+}
+
+/**
+ * Calculate the offset for Bytes Intersection Observer API.
+ *
+ * @returns {number}  The calculated offset in pixels.
+ * @throws {Error} If the SingleBytesWidget top offset cannot be calculated.
+ */
+function tmbiBytesCalculateIntsObsOffset() {
+	let offset = 0;
+	let bytesVpd = tmbiBytesGetVpdValue();
+
+	// Get the viewport height.
+	let viewportHeightInPx = Math.max( document.documentElement.clientHeight, window.innerHeight || 0 );
+
+	offset = viewportHeightInPx * ( bytesVpd / 100 );
+	offset = Number( offset );
+
+	if ( isNaN( offset ) ) {
+		console.error( 'Calculated offset is NAN. Using default value of ' + tmbiBytesIntsecObsDefaultOffset );
+		offset = tmbiBytesIntsecObsDefaultOffset;
+	}
+
+	tmbiBytesLazyLoadData.viewportHeight = viewportHeightInPx;
+	tmbiBytesLazyLoadData.observerOffset = offset;
+
+	return offset;
+}
+
+/**
+ * Creates intersection observer to watch Bytes element.
+ *
+ * @param {HTMLElement} singleBytesWidget Single Bytes widget element.
+ * @param {int} offset Lazy Loading Offset.
+ * @param {number} threshold Intersection Observer threshold percentage.
+ *
+ * @returns {void}
+ */
+function tmbiBytesCreateObserver( singleBytesWidget, offset, threshold ) {
+	offset = Number( offset );
+
+	var options = {
+		root: null,
+		rootMargin: offset + 'px',
+		threshold: threshold,
+	},
+	observer = new IntersectionObserver( tmbiBytesObserverCallback, options );
+	observer.observe( singleBytesWidget );
+}
+
+/**
+ * Bytes observer callback.
+ *
+ * @param {IntersectionObserverEntry} entries Bytes Intersected elements.
+ * @param {IntersectionObserver} observer Observer instance.
+ */
+function tmbiBytesObserverCallback( entries, observer ) {
+	entries.forEach( function ( entry ) {
+		if ( ! entry.isIntersecting ) {
+			return;
+		}
+
+		tmbiBytesLoadScriptsAndRender( entry.target );
+		observer.unobserve( entry.target );
+	} );
+}
+
+/**
+ * Loads the Bytes related scripts and renders the Bytes widget.
+ *
+ * @param {HTMLElement} bytesWidget The Bytes widget to render.
+ */
+function tmbiBytesLoadScriptsAndRender( bytesWidget ) {
+	if ( tmbiBytesScriptsAdded ) {
+		if ( 'undefined' === typeof tmbiRenderBytes || ! bytesWidget ) {
+			console.error( 'tmbiRenderBytes is not defined. Cannot render Bytes widget.' );
+			return;
+		}
+		tmbiRenderBytes( bytesWidget );
+		return;
+	}
+
+	tmbiBytesLoadScript()
+		.then( () => {
+			tmbiBytesScriptsAdded = true;
+
+			if ( 'undefined' === typeof tmbiRenderBytes || ! bytesWidget ) {
+				console.error( 'tmbiRenderBytes is not defined.' );
+				return;
+			}	
+			tmbiRenderBytes( bytesWidget );
+		} )
+		.catch( error => {
+			console.error( 'Error loading TMBI Bytes scripts:', error );
+		} );
+}
+
+/**
+ * Loads a script dynamically by creating a <script> element and appending it to the document.
+ *
+ * @param {string} scriptId The ID to assign to the script element.
+ * @param {string} srcUrl The source URL of the script to load.
+ *
+ * @return {HTMLScriptElement} The created script element.
+ */
+function tmbiBytesLoadScript() {
+	window._mNHandle = window._mNHandle || {};
+	window._mNHandle.queue = window._mNHandle.queue || [];
+	medianet_versionId = "3121199";
+
+	if ( ! tmbiBytesLazyLoadSettings ||
+		 ! tmbiBytesLazyLoadSettings.bytesEventJSUrl ||
+		 ! tmbiBytesLazyLoadSettings.gaEventJSUrl ||
+		 ! tmbiBytesLazyLoadSettings.bytesVendorJS ||
+		 ! tmbiBytesLazyLoadSettings.bytesJS ) {
+		console.error( 'tmbiBytesLazyLoadSettings is not defined properly or missing required URLs.' );
+		return;
+	}
+
+	const scriptsToLoad = [
+		{
+			id: 'tmbi-bytes-events-js',
+			src: tmbiBytesLazyLoadSettings.bytesEventJSUrl,
+		},
+		{
+			id: 'tmbi-bytes-ga-events-js',
+			src: tmbiBytesLazyLoadSettings.gaEventJSUrl,
+		},
+		{
+			id: 'bytes-lib-js',
+			src: tmbiBytesLazyLoadSettings.bytesVendorJS,
+		},
+		{
+			id: 'tmbi-bytes-js',
+			src: tmbiBytesLazyLoadSettings.bytesJS,
+		},
+	];
+
+	const scriptPromises = scriptsToLoad.map( script => {
+		return new Promise( ( resolve, reject ) => {
+			const scriptElement = document.createElement( 'script' );
+			scriptElement.id = script.id;
+			scriptElement.src = script.src;
+			scriptElement.async = true;
+			scriptElement.onload = () => {
+				resolve();
+			};
+			scriptElement.onerror = () => {
+				reject( new Error( `Failed to load script: ${script.id} from ${script.src}` ) );
+			};
+
+			const footer = document.querySelector( 'footer' );
+			if ( footer ) {
+				footer.appendChild( scriptElement );
+			} else {
+				document.body.appendChild( scriptElement );
+			}
+		} );
+	} );
+
+	return Promise.all( scriptPromises );
+}
+
+wp.hooks.addAction( 'ad_stack_initialized', 'tmbi-bytes', tmbiBytesInitObserver );
+
+document.addEventListener( 'DOMContentLoaded', tmbiBytesInitObserver() );

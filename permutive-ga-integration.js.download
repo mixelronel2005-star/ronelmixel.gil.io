@@ -1,0 +1,32 @@
+jQuery( document ).ready( function () {
+	if ( window.permutive && window.permutive.addons && window.permutive.addons.web ) {
+		wp.hooks.doAction( 'tda_permutive_event', digitalData );
+	} else {
+		const observer = new MutationObserver( () => {
+			if ( window.permutive?.addons?.web ) {
+				observer.disconnect();
+				wp.hooks.doAction( 'tda_permutive_event', digitalData );
+			}
+		} );
+		observer.observe( document, { childList: true, subtree: true } );
+	}
+} );
+
+/**
+ * Add GA Permutive event payload filter.
+ *
+ * @param {object} event_payload GA event payload.
+ * @param {object} digitalData   Digital data. Not passed now but can be.
+ * @return {object} event_payload
+ */
+wp.hooks.addFilter(
+	'tmbi_ga_permutive_event_payload_filter',
+	'tmbi/tmbi-permutive/permutive-ga-integration',
+	function ( event_payload ) {
+		event_payload.cd_permutive_user_id    = window.permutive?.context?.user_id || '';
+		event_payload.cd_permutive_session_id = window.permutive?.addons?.web?.options?.sessionManager?.options?.session_id || '';
+		event_payload.cd_permutive_view_id    = window.permutive?.context?.view_id || '';
+
+		return event_payload;
+	}
+);

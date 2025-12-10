@@ -1,0 +1,12 @@
+window._brandmetrics = window._brandmetrics || [];
+window._brandmetrics.push({
+  cmd: '_addeventlistener', val: {
+    event: 'surveyanswered',
+    handler: function(survey_data) {
+        console.log('Survey answered: ' + JSON.stringify(survey_data));
+        console.log('Survey answered: ' + survey_data);
+        // Trigger an action to allow other scripts to hook into this event.
+        wp.hooks.doAction('tmbi_brandmetrics_survey_answered', survey_data);
+    },
+  },
+});

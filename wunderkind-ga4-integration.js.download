@@ -1,0 +1,281 @@
+const tmbiWunderkindData = {
+	isAdEventEnabled: false,
+	isAudDevEventEnabled: false,
+}
+
+var tmbiWunderkindGaInitialized = false;
+
+/**
+ * Initializes the TMBI Wunderkind GA4 integration.
+ *
+ * @returns {void}
+ */
+function initTMBIWunderkindGa4() {
+	if ( 'undefined' === typeof getAnalyticsInitiated || ! getAnalyticsInitiated ) {
+		return;
+	}
+
+	if ( tmbiWunderkindGaInitialized ) {
+		return;
+	}
+
+	if ( 'undefined' === typeof tmbi_wunderkind_ga4_integration || ! tmbi_wunderkind_ga4_integration ) {
+		return;
+	}
+
+	const isAdEventEnabled = 'undefined' !== typeof tmbi_wunderkind_ga4_integration.ad_event_enabled && ( true === tmbi_wunderkind_ga4_integration.ad_event_enabled || 1 === Number( tmbi_wunderkind_ga4_integration.ad_event_enabled ) );
+	const isAudDevEventEnabled = 'undefined' !== typeof tmbi_wunderkind_ga4_integration.aud_dev_event_enabled && ( true === tmbi_wunderkind_ga4_integration.aud_dev_event_enabled || 1 === Number( tmbi_wunderkind_ga4_integration.aud_dev_event_enabled ) );
+
+	tmbiWunderkindData.isAdEventEnabled = isAdEventEnabled;
+	tmbiWunderkindData.isAudDevEventEnabled = isAudDevEventEnabled;
+
+	tmbiWunderkindCaptureAdRenderEvent();
+	tmbiWunderkindCaptureAudDevRenderEvent();
+	tmbiWunderkindCaptureSubmitEvent();
+	tmbiWunderkindCaptureClickedEvent();
+	tmbiWunderkindCaptureClosedEvent();
+
+	tmbiWunderkindGaInitialized = true;
+}
+
+/**
+ * Captures the Ad's render event and sends it to GA4.
+ *
+ * @returns {void}
+ */
+function tmbiWunderkindCaptureAdRenderEvent() {
+	if ( ! tmbiWunderkindData.isAdEventEnabled ) {
+		return;
+	}
+
+	document.addEventListener( 'wknd_adtype', function ( event ) {
+		let gaData = tmbiWunderkindGetAdEventsGaData( 'wknd_adtype', event );
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			return;
+		}
+
+		wp.hooks.doAction( 'tda_event', 'ad engagement', 'ad_render', digitalData, 'ad_render', gaData );
+	} );
+}
+
+/**
+ * Captures the Audience Development's render event and sends it to GA4.
+ *
+ * @returns {void}
+ */
+function tmbiWunderkindCaptureAudDevRenderEvent() {
+	if ( ! tmbiWunderkindData.isAudDevEventEnabled ) {
+		return;
+	}
+
+	document.addEventListener( 'wknd_AudDevType', function ( event ) {
+		let gaData = tmbiWunderkindGetAudDevEventsGaData( 'wknd_AudDevType', event );
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			return;
+		}
+
+		wp.hooks.doAction( 'tda_event', 'ad engagement', 'ad_render', digitalData, 'ad_render', gaData );
+	} );
+}
+
+/**
+ * Captures the Audience Development's submission event and sends it to GA4.
+ *
+ * @returns {void}
+ */
+function tmbiWunderkindCaptureSubmitEvent() {
+	if ( ! tmbiWunderkindData.isAudDevEventEnabled ) {
+		return;
+	}
+
+	document.addEventListener( 'wk_submission', function ( event ) {
+		let gaData = tmbiWunderkindGetAudDevEventsGaData( 'wk_submission', event );
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			return;
+		}
+
+		wp.hooks.doAction( 'tda_event', 'ad engagement', 'click_event', digitalData, 'click_event', gaData );
+	} );
+}
+
+/**
+ * Captures the Ad's and Audience Development's clicked event, and sends it to GA4.
+ *
+ * @returns {void}
+ */
+function tmbiWunderkindCaptureClickedEvent() {
+	document.addEventListener( 'wk_clicked', function ( event ) {
+		let gaData = tmbiWunderkindGetAdEventsGaData( 'wk_clicked', event );
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			gaData = tmbiWunderkindGetAudDevEventsGaData( 'wk_clicked', event );
+		}
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			return;
+		}
+
+		wp.hooks.doAction( 'tda_event', 'ad engagement', 'click_event', digitalData, 'click_event', gaData );
+	} );
+}
+
+/**
+ * Captures the Ad's and Audience Development's closed event, and sends it to GA4.
+ *
+ * @returns {void}
+ */
+function tmbiWunderkindCaptureClosedEvent() {
+	document.addEventListener( 'wk_closed', function ( event ) {
+		let gaData = tmbiWunderkindGetAdEventsGaData( 'wk_closed', event );
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			gaData = tmbiWunderkindGetAudDevEventsGaData( 'wk_closed', event );
+		}
+
+		if ( 0 === Object.keys( gaData ).length ) {
+			return;
+		}
+
+		wp.hooks.doAction( 'tda_event', 'ad engagement', 'click_event', digitalData, 'click_event', gaData );
+	} );
+}
+
+/**
+ * Formats the event details by converting string values to lowercase and removing blank spaces.
+ *
+ * @param {Object} eventDetails - The event details object containing various properties.
+ *
+ * @return {Object} The formatted event details object with formatted string values.
+ */
+function tmbiWunderkindFormatEventsValues( eventDetails ) {
+	if ( ! eventDetails ) {
+		return eventDetails;
+	}
+
+	let formattedEventDetails = { ...eventDetails };
+
+	for ( const key in formattedEventDetails ) {
+		if ( 'string' !== typeof formattedEventDetails[ key ] ) {
+			continue;
+		}
+
+		formattedEventDetails[ key ] = formattedEventDetails[ key ].toLowerCase();
+		formattedEventDetails[ key ] = formattedEventDetails[ key ].replace( /\s+/g, '' );
+	}
+
+	return formattedEventDetails;
+}
+
+/**
+ * Generates GA4 data for Ad events based on the event name and details.
+ *
+ * @param {string} eventName - The name of the event.
+ * @param {Event} event - The event object containing details about the ad event.
+ *
+ * @return {Object} An object containing GA4 data for the ad event, or an empty object.
+ */
+function tmbiWunderkindGetAdEventsGaData( eventName, event ) {
+	let gaData = {};
+
+	if ( ! tmbiWunderkindData.isAdEventEnabled ) {
+		return gaData;
+	}
+
+	if ( 'undefined' === typeof event || 'undefined' === typeof event.detail || 'undefined' === typeof event.detail.adType || 'undefined' === typeof event.detail.visitID ) {
+		return gaData;
+	}
+
+	const eventDetails = tmbiWunderkindFormatEventsValues( event.detail );
+
+	gaData.cd_thirdparty = `${eventDetails.adType} renderad wunderkind`;
+	gaData.cd_content_position_click = null;
+	gaData.cd_wunderkind_visit_id = eventDetails.visitID;
+
+	if ( 'wknd_adtype' === eventName ) {
+		gaData.cd_content_module = 'wunderkind rendered';
+		gaData.cd_content_name_click = null;
+
+		return gaData;
+	}
+
+	if ( 'wk_clicked' === eventName ) {
+		gaData.cd_content_module = 'wunderkind clicked';
+		gaData.cd_content_name_click = eventDetails.adType;
+
+		return gaData;
+	}
+
+	if ( 'wk_closed' === eventName ) {
+		gaData.cd_content_module = 'wunderkind closed';
+		gaData.cd_content_name_click = eventDetails.adType;
+
+		return gaData;
+	}
+}
+
+/**
+ * Generates GA4 data for Audience Development events based on the event name and details.
+ *
+ * @param {string} eventName - The name of the event.
+ * @param {Event} event - The event object containing details about the audience development event.
+ *
+ * @return {Object} An object containing GA4 data for the audience development event, or an empty object.
+ */
+function tmbiWunderkindGetAudDevEventsGaData( eventName, event ) {
+	let gaData = {};
+
+	if ( ! tmbiWunderkindData.isAudDevEventEnabled ) {
+		return gaData;
+	}
+
+	if ( 'undefined' === typeof event || 'undefined' === typeof event.detail || 'undefined' === typeof event.detail.AudDevType || 'undefined' === typeof event.detail.Purpose || 'undefined' === typeof event.detail.VisitID ) {
+		return gaData;
+	}
+
+	const eventDetails = tmbiWunderkindFormatEventsValues( event.detail );
+
+	gaData.cd_thirdparty = `${eventDetails.AudDevType} render ${eventDetails.Purpose} wunderkind`;
+	gaData.cd_content_position_click = null;
+	gaData.cd_wunderkind_visit_id = eventDetails.VisitID;
+
+	if ( 'wknd_AudDevType' === eventName ) {
+		gaData.cd_content_module = 'wunderkind aud dev rendered';
+		gaData.cd_content_name_click = null;
+
+		return gaData;
+	}
+
+	if ( 'wk_submission' === eventName ) {
+		gaData.cd_content_module = `wunderkind submission ${eventDetails.Purpose}`;
+		gaData.cd_content_name_click = eventDetails.AudDevType;
+
+		return gaData;
+	}
+
+	if ( 'wk_clicked' === eventName ) {
+		gaData.cd_content_module = `wunderkind click ${eventDetails.Purpose}`;
+		gaData.cd_content_name_click = eventDetails.AudDevType;
+
+		return gaData;
+	}
+
+	if ( 'wk_closed' === eventName ) {
+		gaData.cd_content_module = `wunderkind closed ${eventDetails.Purpose}`;
+		gaData.cd_content_name_click = eventDetails.AudDevType;
+
+		return gaData;
+	}
+}
+
+if ( 'complete' === document.readyState || 'interactive' === document.readyState ) {
+	initTMBIWunderkindGa4();
+	wp.hooks.addAction( 'tda_getanalytics_initiated', 'tmbi-wunderkind', initTMBIWunderkindGa4 );
+} else {
+	document.addEventListener( 'DOMContentLoaded', function() {
+		initTMBIWunderkindGa4();
+		wp.hooks.addAction( 'tda_getanalytics_initiated', 'tmbi-wunderkind', initTMBIWunderkindGa4 );
+	} );
+}

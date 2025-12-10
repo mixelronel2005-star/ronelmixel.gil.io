@@ -1,0 +1,67 @@
+/* eslint-disable no-unused-vars, no-undef, no-console*/
+jQuery( document ).ready( function( $ ) {
+	tda_openweb_ready();
+});
+
+function tda_openweb_ready() {
+	document.addEventListener( 'spot-im-current-user-sent-message', function( event ) {
+		tda_open_web.handle_event( 'spot-im-current-user-sent-message', 'post', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-show-more-comments-clicked', function( event ) {
+		tda_open_web.handle_event( 'spot-im-show-more-comments-clicked', 'show more reviews', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-recirculation-item-clicked', function( event ) {
+		tda_open_web.handle_event('spot-im-recirculation-item-clicked', event.detail.title, 'recipe engagement', 'community' );
+	});
+	
+	document.addEventListener( 'spot-im-recirculation-left-clicked', function( event ) {
+		tda_open_web.handle_event( 'spot-im-recirculation-left-clicked', 'left arrow', 'recipe engagement', 'community' );
+	});
+	
+	document.addEventListener( 'spot-im-recirculation-right-clicked', function( event ) {
+		tda_open_web.handle_event( 'spot-im-recirculation-right-clicked', 'right arrow', 'recipe engagement', 'community' );
+	});
+	
+	document.addEventListener( 'spot-im-share-drop-down', function( event ) {
+		tda_open_web.handle_event( 'spot-im-share-drop-down', 'share', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-share-type', function( event ) {
+		tda_open_web.handle_event( 'spot-im-share-type', event.detail.type, 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-user-down-vote-click', function( event ) {
+		tda_open_web.handle_event( 'spot-im-user-down-vote-click', 'down vote', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-user-up-vote-click', function( event ) {
+		tda_open_web.handle_event( 'spot-im-user-up-vote-click', 'up vote', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-sort-by-drop-down', function( event ) {
+		tda_open_web.handle_event( 'spot-im-sort-by-drop-down', 'sort by', 'recipe engagement', 'rating and comments' );
+	});
+	
+	document.addEventListener( 'spot-im-open-user-profile', function( event ) {
+		tda_open_web.handle_event( 'spot-im-open-user-profile', 'view profile', 'recipe engagement', 'rating and comments' );
+	});
+		
+}
+
+// Handles OpenWeb event triggering.
+var tda_open_web = {
+
+	handle_event: function( action, name, module, position ) {
+
+		digitalData.click = {
+			action: action,
+			module: module,
+			name: name,
+			position: position,
+		};
+
+		wp.hooks.doAction( 'tda_openweb', digitalData );
+	}
+};

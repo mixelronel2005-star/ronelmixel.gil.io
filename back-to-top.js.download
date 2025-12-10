@@ -1,0 +1,26 @@
+document.addEventListener( 'DOMContentLoaded', function () {
+	var backToTopPageHeight = document.body.clientHeight;
+	var backToTopOffset     = backToTopPageHeight / 4;
+	// Add scroll event listener.
+	var isVisible = false;
+	window.addEventListener( 'scroll', function () {
+		var backToTopButton = document.querySelector( '.backtotop' );
+		if ( window.scrollY > backToTopOffset ) {
+			if ( ! isVisible ) {
+				backToTopButton.style.display = 'flex';
+				isVisible                     = true;
+			}
+		} else {
+			if ( isVisible ) {
+				backToTopButton.style.display = 'none';
+				isVisible                     = false;
+			}
+		}
+	} );
+} );
+
+/*eslint no-unused-vars: "off"*/
+function scrollToTop() {
+	document.body.scrollTop            = 0; // this will work for safari.
+	document.documentElement.scrollTop = 0; // this will work for chrome, FF etc.
+}

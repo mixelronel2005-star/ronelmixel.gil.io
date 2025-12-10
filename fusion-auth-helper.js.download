@@ -1,0 +1,201 @@
+let fusionLoginBtn = document.querySelector( '.login-action' );
+if ( fusionLoginBtn ) {
+	fusionLoginBtn.setAttribute( 'href', get_fusion_login_url() );
+}
+
+let fusionJoinBtn = document.querySelector( '.join-action' );
+if ( fusionJoinBtn ) {
+	fusionJoinBtn.setAttribute( 'href', get_fusion_join_url() );
+}
+
+function checkFusionAccessToken() {
+	let urlParams         = new URLSearchParams( window.location.search );
+	let fusionAccessToken = urlParams.get( 'fusion-access-token' );
+
+	if ( ! fusionAccessToken ) {
+		return;
+	}
+
+	fusionAccessToken = window.atob( fusionAccessToken );
+
+	return fa_calculate_token_expiry_promise( fusionAccessToken )
+	.then( function( expiry ) {
+		let queryParams    = new URLSearchParams( window.location.search );
+		let authToken      = window.atob( queryParams.get( 'fusion-access-token' ) );
+		let authID         = window.atob( queryParams.get( 'ID' ) );
+		let authScreenName = window.atob( queryParams.get( 'ScreenName' ) );
+		let authEhid       = window.atob( queryParams.get( 'Ehid' ) );
+		let authEmail      = window.atob( queryParams.get( 'Email' ) );
+		let isNewUser      = window.atob( queryParams.get( 'NewUser' ) );
+		isNewUser          = fa_is_truthy( isNewUser );
+		let idProvider     = window.atob( queryParams.get( 'IdentityProvider' ) );
+
+		document.cookie = 'fusion-access-token=' + authToken + ';max-age=' + expiry + ';path=/;domain=.' + location.host;
+		document.cookie = 'ID=' + authID + ';max-age=' + expiry + ';path=/;domain=.' + location.host;
+		document.cookie = 'ScreenName=' + authScreenName + ';max-age=' + expiry + ';path=/;domain=.' + location.host;
+		document.cookie = 'Ehid=' + authEhid + ';max-age=' + expiry + ';path=/;domain=.' + location.host;
+		document.cookie = 'Email=' + authEmail + ';max-age=' + expiry + ';path=/;domain=.' + location.host;
+
+		window.tmb_fusion_login = {
+			detail: {
+				token: authToken,
+				id: authID,
+				screenName: authScreenName,
+				ehid: authEhid,
+				email: authEmail,
+				isNewUser: isNewUser,
+				idProvider: idProvider
+			}
+		};
+
+		fa_remove_token_from_url();
+	})
+	.catch( function( error ) {
+		console.log( error );
+	});
+}
+
+function fa_calculate_token_expiry_promise( token ) {
+	return new Promise( function( resolve, reject ) {
+		let decoded = fa_jwt_decode( token );
+
+		if ( ! decoded || ! decoded.exp ) {
+			reject( false );
+		}
+
+		let expiry  = decoded.exp;
+
+		if ( isNaN( expiry ) ) {
+			reject( false );
+		}
+
+		if ( expiry < Date.now() / 1000 ) {
+			reject( false );
+		}
+
+		let currentTime = Math.floor(Date.now() / 1000);
+		resolve( expiry - currentTime );
+	});
+}
+
+function fa_jwt_decode( token ) {
+
+	if ( typeof token !== 'string' ) {
+		return false;
+	}
+
+	let base64Url = token.split('.')[1];
+	let base64    = base64Url.replace('-', '+').replace('_', '/');
+	return JSON.parse( window.atob( base64 ) );
+}
+
+function fusion_is_logged_in(){
+
+	if ( ! ( document.cookie.indexOf( 'fusion-access-token' ) >= 0 ) ) {
+		return false;
+	}
+
+	if ( ! ( document.cookie.indexOf( 'ID' ) >= 0 ) ) {
+		return false;
+	}
+
+	if ( ! ( document.cookie.indexOf( 'ScreenName' ) >= 0 ) ) {
+		return false;
+	}
+
+	return true;
+}
+
+function fa_remove_token_from_url() {
+	let url = window.location.href;
+	window.history.replaceState({}, document.title, url.split('?')[0]);
+}
+
+function fusion_get_auth_token() {
+
+	if ( ! ( document.cookie.indexOf( 'fusion-access-token' ) >= 0 ) ) {
+		return '';
+	}
+
+	let token = document.cookie.split(';').filter(function(item) {
+		return item.indexOf('fusion-access-token') >= 0;
+	});
+
+	if ( ! token ) {
+		return '';
+	}
+
+	token = token[0].split('=');
+
+	if ( ! token ) {
+		return '';
+	}
+
+	return token[1];
+}
+
+function fusion_logout() {
+	document.cookie = 'fusion-access-token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;domain=.' + location.host;
+	document.cookie = 'ID=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;domain=.' + location.host;
+	document.cookie = 'ScreenName=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;domain=.' + location.host;
+	document.cookie = 'Ehid=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;domain=.' + location.host;
+	document.cookie = 'Email=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;domain=.' + location.host;
+
+	localStorage.removeItem( 'user' );
+
+	if ( 'undefined' === typeof fusion_auth_helper_vars || 'undefined' === typeof fusion_auth_helper_vars.logout_url ) {
+		return;
+	}
+
+	let logout_url = fusion_auth_helper_vars.endpoint + '/oauth2/logout?client_id=' + fusion_auth_helper_vars.client_id + '&post_logout_redirect_uri=' + window.location.href.split('?')[0];
+	window.location.href = logout_url;
+	return;
+}
+
+/**
+ * Redirects to login page if the user is not logged in to login only pages.
+ */
+function handleSigninOnlyPages(){
+	if ( window.location.search.indexOf( 'fusion-access-token' ) >= 0 ) {
+		return;
+	}
+
+	// Array of pages that require login.
+	let signinOnlyPages = ['/my-account', '/my-account/', '/sign-in', '/sign-in/'];
+
+	if ( signinOnlyPages.indexOf( window.location.pathname ) >= 0 && ! fusion_is_logged_in() ) {
+		window.location.href = fusion_auth_helper_vars.login_url;
+	}
+}
+
+function get_fusion_login_url() {
+	if ( 'undefined' === typeof ( fusion_auth_helper_vars ) || 'undefined' === typeof ( fusion_auth_helper_vars.endpoint )) {
+		return '';
+	}
+	let login_url = fusion_auth_helper_vars.endpoint + '/oauth2/authorize?response_type=code&client_id=' + fusion_auth_helper_vars.client_id + '&redirect_uri=' + window.location.href.split('?')[0];
+
+	return login_url;
+}
+
+function get_fusion_join_url() {
+	if ( 'undefined' === typeof ( fusion_auth_helper_vars ) || 'undefined' === typeof ( fusion_auth_helper_vars.endpoint )) {
+		return '';
+	}
+	let join_url = fusion_auth_helper_vars.endpoint + '/oauth2/register?client_id=' + fusion_auth_helper_vars.client_id + '&response_type=code&redirect_uri=' + window.location.href.split('?')[0];
+
+	return join_url;
+}
+
+/**
+ * Checks if a value is truthy.
+ * @param {any} val - The value to check.
+ * @returns {boolean} - Returns true if the value is truthy, otherwise false.
+ * */
+function fa_is_truthy(val) {
+	if (!val) return false;
+	val = val.toString().toLowerCase();
+	return val === 'true' || val === '1' || val === 'yes';
+}
+
+handleSigninOnlyPages();
+checkFusionAccessToken();

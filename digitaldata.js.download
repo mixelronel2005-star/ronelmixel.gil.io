@@ -1,0 +1,201 @@
+/**
+ * Get query String.
+ * @type {{}|{}}
+ */
+/* eslint-disable no-unused-vars, no-undef, no-console*/
+var qs = ( function() {
+	query_string_url = window.location.search.substr( 1 ).split( '&' );
+	if ( query_string_url === '' ) return {};
+	var query_strings = {};
+	for ( var i = 0; i < query_string_url.length; ++i ) {
+		var parameter = query_string_url[ i ].split( '=', 2 );
+		if ( parameter.length === 1 ) {
+			query_strings[ parameter[ 0 ] ] = '';
+		} else {
+			query_strings[ parameter[ 0 ] ] = decodeURIComponent( parameter[ 1 ].replace( /\+/g, ' ' ) );
+		}
+	}
+	return query_strings;
+} )();
+
+/**
+ * Get Cookie name.
+ * @param cname
+ * @returns {string}
+ */
+function getCookie( cname ) {
+	var name = cname + '=';
+	var decodedCookie = decodeURIComponent( document.cookie );
+	var ca = decodedCookie.split(';');
+	for ( var i = 0; i < ca.length; i++ ) {
+		var c = ca[ i ];
+		while ( c.charAt( 0 ) == ' ' ) {
+			c = c.substring( 1 );
+		}
+		if ( c.indexOf( name ) == 0 ) {
+			return c.substring( name.length, c.length );
+		}
+	}
+	return '';
+}
+
+/**
+ * Add login status data for toh to digital data.
+ * @type {string}
+ */
+var login_status = 'false', login_id = getCookie( 'ID' );
+digitalData.user = {profile: {profileInfo: {}}};
+
+if ( login_id && login_id !== undefined ) {
+	login_status                                   = 'true';
+	digitalData.user.profile.profileInfo.profileID = login_id;
+}
+digitalData.user.profile.profileInfo.profileStatus = login_status;
+
+/**
+ * Newsletter ehid,ebid,cmp data.
+ */
+digitalData.newsletter  = digitalData.newsletter||{};
+if ( qs['ehid'] !== undefined ) {
+	digitalData.newsletter.ehid = qs['ehid'];
+}
+if ( qs['_cmp'] !== undefined ) {
+	digitalData.newsletter.cmp = qs['_cmp'];
+}
+if ( qs['_ebid'] !== undefined ) {
+	digitalData.newsletter.ebid = qs['_ebid'];
+}
+if ( qs['_ehid'] !== undefined ) {
+	digitalData.newsletter.ehid = qs['_ehid'];
+}
+if ( qs['_mid'] !== undefined ) {
+	digitalData.newsletter.mid = qs['_mid'];
+}
+
+/**
+ * UTM value in digital Data based on query param.
+ */
+if ( qs['utm_audience'] !== undefined ) {
+	digitalData.utmAudience = qs['utm_audience'];
+}
+if ( qs['utm_int'] !== undefined ) {
+	digitalData.utmInt = qs['utm_int'];
+}
+if ( qs['utm_ecmp'] !== undefined ) {
+	digitalData.utmEcmp = qs['utm_ecmp'];
+}
+if ( undefined !== qs['utm_keycode'] ) {
+	digitalData.utm_keycode = qs['utm_keycode'];
+}
+if ( undefined !== qs['utm_placement'] ) {
+	digitalData.utm_placement = qs['utm_placement'];
+}
+if ( undefined !== qs['utm_content'] ) {
+	digitalData.utm_content = qs['utm_content']; 
+}
+if ( undefined !== qs['utm_medium'] ) {
+	digitalData.utm_medium = qs['utm_medium']; 
+}
+if ( undefined !== qs['utm_source'] ) {
+	digitalData.utm_source = qs['utm_source']; 
+}
+if ( undefined !== qs['utm_term'] ) {
+	digitalData.utm_term = qs['utm_term']; 
+}
+
+/**
+ * INT parameter value in digital Data based on query param of email campaigns.
+ */
+if ( undefined !== qs['int_source'] ) {
+	digitalData.int_source = qs['int_source'];
+}
+if ( undefined !== qs['int_medium'] ) {
+	digitalData.int_medium = qs['int_medium'];
+}
+if ( undefined !== qs['int_campaign'] ) {
+	digitalData.int_campaign = qs['int_campaign'];
+}
+if ( undefined !== qs['int_content'] ) {
+	digitalData.int_content = qs['int_content'];
+}
+if ( undefined !== qs['int_term'] ) {
+	digitalData.int_term = qs['int_term'];
+}
+if ( undefined !== qs['int_placement'] ) {
+	digitalData.int_placement = qs['int_placement'];
+}
+if ( undefined !== qs['int_keycode'] ) {
+	digitalData.int_keycode = qs['int_keycode'];
+}
+
+/**
+ * Tracking ID based on query param.
+ */
+
+if ( qs['trkid'] !== undefined ) {
+	digitalData.trkid = qs['trkid'];
+}
+
+/**
+ * WPDT-10250
+ * Newsletter datalayer.
+ * @param event
+ */
+function newsletter_analytics( event ) {
+	if ( event.data.site ) {
+		/*Place Analytics Code*/
+		digitalData.pupnewsletter           = digitalData.pupnewsletter || {};
+		digitalData.pupnewsletter.selectall = event.data.selectall;
+
+		digitalData.pupnewsletter.newslettercount = event.data.newslettercount;
+		if ( event.data.eventlist !== 'undefined' ) {
+			digitalData.pupnewsletter.eventlist = event.data.eventlist;
+		}
+	}
+}
+if ( window.addEventListener ) {
+	window.addEventListener( 'message', newsletter_analytics, false );
+} else {
+	window.attachEvent( 'onmessage', newsletter_analytics );
+}
+
+/**
+ * Session Guid/TMCM.
+ */
+if ( window.getSessionGUID && digitalData.user ) {
+	digitalData.user.sessionGUID = window.getSessionGUID();
+}
+
+/**
+ * Search Pilot.
+ */
+if ( window.ab_variant ) {
+	digitalData.searchpilot = window.ab_variant;
+}
+
+/**
+ * RegUser=Existing/New in query param.
+ */
+if ( qs['RegUser'] !== undefined ) {
+	digitalData.registration          = digitalData.registration||{};
+	digitalData.registration.usertype = qs['RegUser'];
+}
+
+/**
+ * RegType=Email/Facebook in query param.
+ */
+if ( qs['RegType'] !== undefined ) {
+	digitalData.registration              = digitalData.registration||{};
+	digitalData.registration.newRegSource = qs['RegType'];
+}
+
+/**
+ * WPDT-14005.
+ * @type {{template: string, sitename: string, theme: string, pageName: string, content: {affiliateDisclaimer: string, contentName: string}}|{template: string, sitename: string, theme: string, pageName: string, content: {affiliateDisclaimer: string, contentName: string}}|{template: string, subCategory: string, sitename: string, theme: string, category: {subCategory: string, pageType: string, subsubCategory: string}, pageName: string, content: {contentCost: string, image: {credits: string, licensorName: string}, authorRole: string, wpContentID: number, author: string, tagIds: string, contentID: number, tmbiBrand: string, contentName: string, tags: string, modifiedDate: string, affiliateDisclaimer: string, publishedDate: string, category: string, contentType: string}, subsubCategory: string}|{}}
+ */
+digitalData.page                = digitalData.page||{};
+digitalData.page.pageURL        = window.location.href;
+digitalData.page.pageURLNoQuery = window.location.href.split('?')[0];
+if( document.referrer !== '' ) {
+	digitalData.page.previousPage = document.referrer;
+}

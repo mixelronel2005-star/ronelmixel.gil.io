@@ -1,0 +1,195 @@
+/**
+ * File to manage common functionalities
+ */
+
+const TMBI_CC_NAMESPACE = 'tcc';
+
+/**
+ * Method to get vendor's consent value, It will check the value from the global variable "tmbi_cc_consent_vendor_mapping"
+ * 
+ * @param {string} consentName global consent name like 'analytics', 'marketing', 'personalization'
+ * 
+ * @returns {string|boolean}
+ */
+function tccGetVendorConsentValue ( consentName ) {
+
+    if ( 'undefined' === typeof tmbi_cc_consent_vendor_mapping ) {
+        return false;
+    }
+
+    let value = tmbi_cc_consent_vendor_mapping[ consentName ];
+
+    if ( !value ) {
+        return false;
+    }
+
+    return value;
+}
+
+/**
+ * Filter to check if consent is given
+ * 
+ * @param {boolean} status Status of the consent
+ * @param {string} consent Consent Name
+ * 
+ * @returns {boolean}
+ */
+function tccIsConsentGiven ( status, consentName ) {
+    let value = tccGetVendorConsentValue( consentName );
+
+    if ( !value ) {
+        console.error( 'TCC V2 :: Consent value is not defined for ' + consentName );
+        return status;
+    }
+
+    let givenConsent = wp.hooks.applyFilters( 'tccAllowedConsent', [] );
+
+    if ( !Array.isArray( givenConsent ) || givenConsent.length === 0 ) {
+        console.error( 'TCC V2 :: Consent value is not an array or empty', givenConsent );
+        return status;
+    }
+
+    if ( givenConsent.includes( value ) ) {
+        return true;
+    }
+
+    return status;
+}
+wp.hooks.addFilter( 'tccIsConsentGiven', TMBI_CC_NAMESPACE, tccIsConsentGiven );
+
+/**
+ * Method to check if the consent is changed
+ *
+ * @param {Array} prevconsent Previous consent value
+ * @param {Array} newConsent New consent value
+ * 
+ * @returns {boolean}
+ */
+const isAnyConsentRemoved = ( prevConsent = [], newConsent = [] ) => {
+    const isRemoved = prevConsent.some( consent => !newConsent.includes( consent ) );
+
+    console.log(
+        `TCC V2 :: Consent ${ isRemoved ? 'is' : 'is not' } removed:`,
+        prevConsent,
+        newConsent
+    );
+
+    return isRemoved;
+};
+
+/**
+ * Action will be triggered when the consent is updated
+ * 
+ * @param {Array} prevconsent Previous consent value
+ * @param {Array} newConsent New consent value
+ * 
+ * @returns {void}
+ */
+function tccConsentUpdated ( prevconsent, newConsent ) {
+    console.log( 'TCC V2 :: Consent updated: ', prevconsent, newConsent );
+    if ( isAnyConsentRemoved( prevconsent, newConsent ) ) {
+        if ( window.localStorage ) {
+            window.localStorage.setItem( 'tccConsentUpdateProcess', 'init' );
+        }
+
+        window.location.reload();
+        console.log( 'TCC V2 :: Consent removed, reloading the page' );
+    }
+}
+wp.hooks.addAction( 'tccConsentUpdated', TMBI_CC_NAMESPACE, tccConsentUpdated );
+
+/**
+ * Method to get all the domain variants
+ * 
+ * @param {string} hostname Hostname
+ * 
+ * @returns {Array} Array of domain variants
+ */
+function tccGetAllDomainVariants ( hostname ) {
+    let parts = hostname.split( '.' );
+    let domains = [];
+
+    for ( let i = 0; i < parts.length - 1; i++ ) {
+        let domain = parts.slice( i ).join( '.' );
+        domains.push( domain );
+        if ( i !== 0 ) {
+            domains.push( `.${ domain }` );
+        }
+    }
+
+    return domains;
+}
+
+/**
+ * Action to delete all the cookies`
+ * 
+ * @returns {void}
+ */
+function tccDeleteAllCookies () {
+
+    let cookiesList = document.cookie != '' ? document.cookie.split( '; ' ) : [];
+    if ( cookiesList.length === 0 ) {
+        console.log( 'TCC V2 :: No cookies to delete' );
+        return;
+    }
+
+    console.log( 'TCC V2 :: Cookies to delete:', cookiesList.length );
+
+    let paths = window.location.pathname
+        .split( '/' )
+        .filter( Boolean )
+        .map( ( _, i, arr ) => '/' + arr.slice( 0, i + 1 ).join( '/' ) )
+        .reverse();
+    paths.push( '/' );
+
+
+    let domains = tccGetAllDomainVariants( window.location.hostname );
+    console.log( 'TCC V2 :: Paths and Domains', paths, domains );
+
+    let necessaryCookies = ( typeof tmbi_cc_necessary_cookies !== 'undefined' && Array.isArray( tmbi_cc_necessary_cookies ) )
+        ? wp.hooks.applyFilters( 'tccNecessaryCookies', tmbi_cc_necessary_cookies )
+        : [];
+
+    console.log( 'TCC V2 :: Necessary Cookies', necessaryCookies );
+
+    for ( let cookie of cookiesList ) {
+        let [ name ] = cookie.split( '=' );
+
+        if ( necessaryCookies.includes( name ) ) {
+            console.log( 'TCC V2 :: Cookie is necessary, not deleting: ', name );
+            continue;
+        }
+
+        for ( let path of paths ) {
+            for ( let domain of domains ) {
+                document.cookie = `${ name }=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${ path }; domain=${ domain }`;
+            }
+            document.cookie = `${ name }=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${ path }`;
+        }
+
+        console.log( 'TCC V2 :: Cookie delete attempted: ', name );
+    }
+
+    console.log( 'TCC V2 :: All the cookies are deleted' );
+    wp.hooks.doAction( 'tccDeleteAllCookiesDone' );
+}
+wp.hooks.addAction( 'tccDeleteAllCookies', TMBI_CC_NAMESPACE, tccDeleteAllCookies );
+
+
+/**
+ * Method to start cookie deletion process
+ */
+function tccCheckAndStartCookieDeletion () {
+    if ( window.localStorage && window.localStorage.getItem( 'tccConsentUpdateProcess' ) === 'init' ) {
+        console.log( 'TCC V2 :: Consent delete process initiated' );
+        tccDeleteAllCookies();
+        window.localStorage.setItem( 'tccConsentUpdateProcess', 'done' );
+    }
+}
+
+/**
+ * Method to check if consent update is initiated
+ */
+document.addEventListener( 'DOMContentLoaded', function () {
+    tccCheckAndStartCookieDeletion();
+} );

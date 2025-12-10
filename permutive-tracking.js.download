@@ -1,0 +1,150 @@
+var permutiveConsentChecked      = false;
+var perutiveVideoSchemaGenerated = false;
+
+/**
+ * Confirms the consent to permutive if the user has accepted for the relevant cookie.
+ */
+function confirm_consent_permutive() {
+
+	if ( permutiveConsentChecked ) {
+		return;
+	}
+
+	let isConsentGiven = wp.hooks.applyFilters( 'tccIsConsentGiven', false, 'tcc_targeting' );
+	
+	if ( isConsentGiven ) {
+		let token = (window?.tmbi_cc_consent_vendor_mapping?.tcc_targeting) ?? 'tcc_targeting';
+		permutive.consent({
+			"opt_in": true,
+			"token": token	
+		});
+		console.log( 'Permutive - User consent received(' + token + ') and sent to Permutive.' );
+	}
+	permutiveConsentChecked = true;
+}
+
+document.addEventListener( 'DOMContentLoaded', confirm_consent_permutive );
+
+if ( 'complete' === document.readyState || 'interactive' === document.readyState ) {
+	confirm_consent_permutive();
+}
+
+wp.hooks.addAction( 'cmp_loaded', 'tmbi/permutive/consent', confirm_consent_permutive );
+
+// Add permutive tracking on Affiliate Link Click ( WPDT-12392).
+wp.hooks.addAction( 'affiliate_link_click_event', 'tmbi-permutive', function ( affiliate_schema ) {
+	window.permutive.track( 'AffiliateLinkClick', affiliate_schema );
+});
+
+var trackedQuestions = new Set();
+
+// Add permutive tracking on Brandmetrics Survey Answered ( CCE-2190 ).
+wp.hooks.addAction( 'tmbi_brandmetrics_survey_answered', 'tmbi-permutive', function ( survey_data ) {
+	console.log( 'BrandmetricsSurveyAnswered: ', survey_data );
+	try {
+		if ( window.permutive && window.permutive.track ) {
+			survey_data.answers.split( ';' ).forEach( function ( questionAnswers ) {
+				questionAnswers = questionAnswers.split( '-' );
+				var question    = questionAnswers[ 0 ].trim();
+				var answers     = questionAnswers[ 1 ].split( ',' ).map( function ( answer ) {
+					return answer.trim();
+				} );
+
+				if ( question && answers.length > 0 ) {
+					if ( answers.length > 1 ) {
+						answers.forEach( function ( singleAnswer ) {
+							if ( singleAnswer.trim() !== "" ) {
+								var questionKey = question + '-' + singleAnswer;
+								if ( !trackedQuestions.has( questionKey ) ) {
+									window.permutive.track( 'BrandMetricsSurveyResponse', {
+										mid: survey_data.mid,
+										question: question,
+										answers: [singleAnswer],
+									} );
+
+									trackedQuestions.add( questionKey ); // Adding tracked questions to flag.
+								}
+							}
+						} );
+					} else {
+						var trimmedAnswer = answers[ 0 ].trim();
+						if ( trimmedAnswer !== "" ) {
+							var questionKey = question + '-' + trimmedAnswer;
+							if ( !trackedQuestions.has( questionKey ) ) {
+								window.permutive.track( 'BrandMetricsSurveyResponse', {
+									mid: survey_data.mid,
+									question: question,
+									answers: [ trimmedAnswer ],
+								} );
+
+								trackedQuestions.add( questionKey ); // Adding tracked questions to flag.
+							}
+						}
+					}
+				}
+			} );
+		}
+	} catch ( e ) {
+		console.error( 'Error sending Brand Metrics data to Permutive', e );
+	}
+} );
+
+// Add permutive tracking for video. WPDT-12392.
+
+(function ($) {
+	function permutive_video_tracking() {
+		if ( typeof tmbi_video_settings !== 'undefined' &&  tmbi_video_settings.video_players.length ) {
+			tmbi_video_settings.video_players.forEach( function ( player) {
+				if( player.dam_data.length ) {
+					var video_data = player.dam_data;
+					var video_schema = permutive_video_schema( video_data );
+					window.permutive.track( "Video", {
+						"video": video_schema,
+						"videoload": true
+					});
+				}
+			});
+		}
+	}
+
+	function permutive_video_schema( dam_data ) {
+
+		if ( perutiveVideoSchemaGenerated ) {
+			return;
+		}
+
+		var video = {};
+		var tags = dam_data[0].tags;
+		if ( tags.length > 0 ) {
+			video.tags = tags;
+		}
+		var duration = dam_data[0].acf.duration;
+		if ( duration.length > 0 ) {
+			video.duration = parseInt( duration );
+		}
+		var title = dam_data[0].title.rendered;
+		if ( title.length > 0 ) {
+			video.title = title;
+		}
+		var description = dam_data[0].acf.video.description;
+		if ( description.length > 0 ) {
+			video.description = description;
+		}
+		var date = dam_data[0].date;
+		if ( date.length > 0 ) {
+			video.publishdate = new Date( date ).toISOString();
+		}
+
+		perutiveVideoSchemaGenerated = true;
+
+		return video;
+	}
+
+	document.addEventListener('DOMContentLoaded', permutive_video_tracking);
+	wp.hooks.addAction( 'cmp_loaded', 'tmbi/permutive/consent', permutive_video_tracking );
+
+	if ( 'complete' === document.readyState || 'interactive' === document.readyState ) {
+		permutive_video_tracking();
+	}
+
+})(jQuery);

@@ -1,0 +1,272 @@
+/** Event Filter: Newsletter Signup */
+
+wp.hooks.addFilter( 'tda_newsletter_event_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+	var payload = {};
+
+	payload['cd_content_name_click']     = 'submit';
+	payload['cd_content_name']           = (digitalData.page && digitalData.page.pageName) ? digitalData.page.pageName : '';
+	payload['cd_content_position_click'] = null;
+	payload['cd_content_module']         = 'newsletter signup';
+	payload['cd_content_type']           = 'newsletter signup';
+
+	if ( undefined !== digitalData.user ) {
+		payload['cd_dfp_id'] = digitalData.user.sessionGUID || '';
+	}
+	filteredData.eventLabel = '';
+
+	if ( undefined !== digitalData.pupnewsletter && undefined !== digitalData.pupnewsletter.eventlist ) {
+		filteredData.eventLabel = digitalData.pupnewsletter.eventlist;
+	}
+
+	filteredData.payload = payload;
+
+	return filteredData;
+} );
+
+/**
+ * Filter: Page View Event Payload for Newsletter Signup
+ */
+wp.hooks.addFilter('tmbi_ga_page_view_event_payload_filter', 'tmbi-data-analytics', function(payload, digitalData) {
+	if (undefined === payload['cd_page_url'] || !payload['cd_page_url'].includes('newsletter') || payload['cd_page_url'].includes('confirmation')) {
+		return payload;
+	}
+
+	payload['cd_content_module'] = 'newsletter signup';
+	payload['cd_content_type'] = 'newsletter signup';
+	return payload;
+});
+
+/**
+ * Event Name: Newsletter signup
+ *
+ */
+wp.hooks.addAction( 'tda_newsletter_sign_up', 'tmbi-data-analytics', function( digitalData ) {
+	var filteredData = {};
+	filteredData = wp.hooks.applyFilters( 'tda_newsletter_event_filter', filteredData, digitalData );
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'click_event', digitalData, filteredData.eventLabel, filteredData.payload );
+} );
+
+/**
+ * Event Name: Newsletter Checkbox Event
+ */
+wp.hooks.addAction( 'tda_newsletter_checkbox_event', 'tmbi-data-analytics', function( newsletterCheckbox, checked, digitalData ) {
+	var payload                          = {};
+	payload['cd_content_name_click'    ] = newsletterCheckbox.title;
+	payload['cd_content_name']           = (digitalData.page && digitalData.page.pageName) ? digitalData.page.pageName : '';
+	var position = (typeof newsletterCheckbox.index === 'number' && !isNaN(newsletterCheckbox.index)) ? newsletterCheckbox.index + 1 : 0;
+	payload['cd_content_position_click'] = position;
+	payload['cd_content_module']         = checked ? 'Select Newsletter' : 'De-Select Newsletter';
+	payload['cd_content_type']           = 'newsletter signup';
+
+	wp.hooks.doAction(
+		'tmbi_ga_send_event',
+		'engagement',
+		'click_event',
+		digitalData,
+		null,
+		payload
+	);
+} );
+
+wp.hooks.addAction( 'tda_newsletter_footer', 'tmbi-data-analytics', function( digitalData ) {
+	var payload = {};
+
+	payload['cd_content_name_click']     = 'newsletter signup';
+	payload['cd_content_name']           = (digitalData.page && digitalData.page.pageName) ? digitalData.page.pageName : '';
+	payload['cd_content_position_click'] = null;
+	payload['cd_content_module']         = 'footer';
+	payload['cd_content_type']           = (digitalData.page && digitalData.page.content && digitalData.page.content.contentType) ? digitalData.page.content.contentType : '';
+
+	wp.hooks.doAction(
+		'tmbi_ga_send_event',
+		'engagement',
+		'click_event',
+		digitalData,
+		null,
+		payload
+	);
+} );
+
+/**
+ * Event Filter: Social Share
+ *
+ */
+wp.hooks.addFilter( 'tda_social_share_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+	var socialPlatform = '';
+	if (
+		undefined !== digitalData.click &&
+		undefined !== digitalData.click.name
+	) {
+		socialPlatform = digitalData.click.name;
+	}
+	filteredData.eventLabel = socialPlatform;
+	return filteredData;
+} );
+
+/**
+ * Event Name: Social Share
+ *
+ */
+wp.hooks.addAction( 'tda_social_share', 'tmbi-data-analytics', function( digitalData ) {
+	var filteredData = wp.hooks.applyFilters( 'tda_social_share_filter', {}, digitalData );
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'click_event', digitalData, filteredData.eventLabel );
+} );
+
+/** Event Filter: Internal Searches */
+
+wp.hooks.addFilter( 'tda_internal_search_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+	var payload            = {};
+	var internalSearchTerm = '';
+
+	if ( undefined !== digitalData.page && undefined !== digitalData.page.search ) {
+		internalSearchTerm                   = digitalData.page.search.internalSearchTerm || "";
+		payload['cd_internal_search_number'] = digitalData.page.search.internalSearchResults || "";
+		payload['cd_internal_search_term']   = digitalData.page.search.internalSearchTerm || "";
+		payload['cd_content_name']           = digitalData.page.search.contentName || "";
+		payload['cd_content_type']           = digitalData.page.search.contentType || "";
+	}
+	if ( undefined !== digitalData.user ) {
+		payload['cd_dfp_id'] = digitalData.user.sessionGUID || '';
+	}
+
+	filteredData.eventLabel = internalSearchTerm;
+	filteredData.payload    = payload;
+
+	return filteredData;
+} );
+
+/**
+ * Event Name: Internal Searches
+ *
+ */
+wp.hooks.addAction( 'tda_internal_search', 'tmbi-data-analytics', function( digitalData ) {
+	var filteredData       = {};
+
+	filteredData = wp.hooks.applyFilters( 'tda_internal_search_filter', filteredData, digitalData );
+
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'internal_search', digitalData, filteredData.eventLabel, filteredData.payload );
+} );
+
+/**
+ * Event Name: Print Preview
+ *
+ */
+wp.hooks.addAction( 'tda_recipe_print_preview', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'click_event', digitalData );
+} );
+
+/**
+ * Event Name: Newsletter Signup Select All
+ *
+ */
+wp.hooks.addAction( 'tda_newsletter_select_all', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'newsletter_signup_selected_all', digitalData );
+} );
+
+/**
+ * Event Name: Hub Filters
+ *
+ */
+wp.hooks.addAction( 'tda_hub_filters', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'hub_filters', digitalData );
+} );
+
+/**
+ * Event Name: Submit Recipe
+ *
+ */
+wp.hooks.addAction( 'tda_recipe_submit', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'submit_recipe', digitalData );
+} );
+
+/**
+ * Event Name: Print
+ *
+ */
+wp.hooks.addAction( 'tda_recipe_print', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'click_event', digitalData );
+} );
+
+/**
+ * Event Name: Remove Recipe Event
+ *
+ */
+wp.hooks.addAction( 'tda_recipe_remove', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'remove_recipe', digitalData );
+} );
+
+/**
+ * Event Name: Free Trials
+ * @summary : At the time of intial GA implementation, there is no doAction available for this action, just added for future refrence
+ * @todo : Once any doAction will available (implement) for this action, need to re-verify the below code
+ *
+ */
+wp.hooks.addAction( 'tda_free_trials', 'tmbi-data-analytics', function( digitalData ) {
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'free_trials', digitalData );
+} );
+
+/**
+ * Event Filter: Scroll tracking
+ *
+ */
+wp.hooks.addFilter( 'tda_scroll_event_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+	var payload = {
+		non_interaction: false
+	};
+
+	filteredData.payload = payload;
+	return filteredData;
+} );
+
+/**
+ * Event Filter: Openweb
+ *
+ */
+wp.hooks.addFilter( 'tda_openweb_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+
+	if ( undefined !== digitalData.click && undefined !== digitalData.click.action ) {
+		filteredData.eventAction = digitalData.click.action;
+	}
+
+	return filteredData;
+} );
+
+
+/**
+ * Event Name: Openweb
+ *
+ */
+wp.hooks.addAction( 'tda_openweb', 'tmbi-data-analytics', function( digitalData ) {
+	var filteredData = wp.hooks.applyFilters( 'tda_openweb_filter', {}, digitalData );
+
+	if ( undefined !== filteredData.eventAction ) {
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', filteredData.eventAction, digitalData );
+	} else {
+		console.log( 'TDA GA LOG ERROR :: ', ' "digitalData.click.action" is undefined', digitalData )
+	}
+} );
+
+/**
+ * Event Name: Click Event.
+ *
+ */
+wp.hooks.addAction( 'tda_click_event', 'tmbi-data-analytics', function( digitalData ) {
+	var filteredData = {};
+	var payload      = tmbBuildCustomEventData( digitalData );
+
+	filteredData.payload = payload;
+	filteredData.label   = null;
+	/*
+	* For Example : If digitalData.click.name will be "Top Header" the filter name will be "Top_Header_filter"
+	*/
+	var filter_name = digitalData.click.name.replace( / /g, "_" ) + '_filter';
+
+	if ( wp.hooks.hasFilter( filter_name ) ) {
+		console.log( 'TDA GA LOG :: Filter Found for ' + filter_name )
+		filteredData = wp.hooks.applyFilters( filter_name, filteredData, digitalData );
+	} else {
+		console.log( '%c TDA GA LOG :: No Filter Found for ' + filter_name, 'background: red; color: white' )
+	}
+
+	wp.hooks.doAction( 'tmbi_ga_send_event', 'engagement', 'click_event', digitalData, filteredData.label, filteredData.payload );
+} );

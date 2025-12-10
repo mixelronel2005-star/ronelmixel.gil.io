@@ -1,0 +1,276 @@
+/**
+ * TMBI Video Utils.
+ *
+ * Common utility functions used by video player scripts.
+ *
+ * @package pup-video
+ */
+
+/* global Ad_Stack, jQuery, ads_global_targeting, Promise, tmbi_ad_data, tmbi_video_settings, console */
+var tmbi_video_utils = (function () {
+	/**
+	 * This function is used to check the portion of a video is in the current viewport.
+	 *
+	 * @param {HTMLElement|jQuery} video Video to get in view percentage for.
+	 * @returns {number|*}
+	 */
+	var isAnyPartInViewport = function ( video ) {
+		// Make sure video is a jQuery object.
+		video = jQuery( video );
+
+		var x  = video.offset().left;
+		var y  = video.offset().top;
+		var w  = video.width();
+		var h  = video.height();
+		var xw = x + w;
+		var yh = y + h;
+		var visibleX, visibleY, visible;
+
+		visibleX = Math.max( 0, Math.min( w, window.pageXOffset + window.innerWidth - x, xw - window.pageXOffset ) );
+		visibleY = Math.max( 0, Math.min( h, window.pageYOffset + window.innerHeight - y, yh - window.pageYOffset ) );
+
+		visible = visibleX * visibleY / (w * h);
+		return visible;
+	};
+
+	/**
+	 * Get the sizes for the home page video players based on the current breakpoint.
+	 *
+	 * @returns {string}
+	 */
+	function getHomepageVideoSizes() {
+		if ( 'undefined' === typeof Ad_Stack ) {
+			return '';
+		}
+
+		var sizes = {
+			'mobile': [[1000, 1000], [640, 480]],
+			'tablet': [[1000, 1000], [640, 480]],
+			'desktop': [[1000, 1000], [640, 480]],
+			'large_screen': [[1000, 1000], [640, 480]],
+		};
+
+		var newSize   = '';
+		var size      = sizes[ Ad_Stack.getCurrentBreakPoint() ];
+		var sizeCount = size.length;
+
+		for ( var i = 0; i < sizeCount; i++ ) {
+			newSize += size[ i ].join( 'x' );
+			if ( i !== size.length - 1 ) {
+				newSize += '|';
+			}
+		}
+
+		return newSize;
+	}
+
+	/**
+	 *  Get the default VastTag URL Set up
+	 */
+	function getVasTagURL( adName ) {
+		if ( typeof adName === "undefined" ) {
+			adName = "video";
+		}
+
+		var sizes         = getAdSize();
+		var adUnitName    = getAdUnitName();
+		var customParams  = getAdCustomParams();
+		var videoAdParams = getVideoAdParams();
+
+		return 'https://pubads.g.doubleclick.net/gampad/ads?iu=' + adUnitName + '/' + adName + '&description_url=__page-url__&env=vp&impl=s&correlator=&tfcd=0&npa=0&gdfp_req=1&output=vast&sz=' + sizes + '&cust_params=' + customParams + videoAdParams;
+	}
+
+	/**
+	 * Get ad unit name for VAST ad tag URL.
+	 *
+	 * @return string
+	 */
+	function getAdUnitName() {
+		var property   = '';
+		var siteId     = '';
+		var deviceType = '';
+		var pageType   = '';
+
+		if ( typeof tmbi_ad_data !== 'undefined' ) {
+			deviceType = tmbi_ad_data.deviceType;
+			pageType   = tmbi_ad_data.ad_unit_three;
+		}
+
+		if ( typeof ads_global_targeting !== 'undefined' ) {
+			property = ads_global_targeting.property;
+			siteId   = ads_global_targeting.siteId;
+		}
+
+		return '/' + property + '/' + siteId + '_' + deviceType + '/' + pageType;
+	}
+
+	/**
+	 * Get size param for VAST ad tag URL.
+	 *
+	 * Default size we are passing is 640x480. For homepage it has to be based on the video slot.
+	 *
+	 * @return string
+	 */
+	function getAdSize() {
+		if (
+			'undefined' !== typeof ads_global_targeting &&
+			'homepage' === ads_global_targeting.pageType &&
+			'undefined' !== typeof tmbi_video_settings.video_players &&
+			tmbi_video_settings.video_players.length > 0
+		) {
+			return getHomepageVideoSizes();
+		}
+
+		return '640x480';
+	}
+
+	/**
+	 * Get custom params for VAST ad tag URL.
+	 *
+	 * @return string URL encoded cust_params for VAST ad tag.
+	 */
+	function getAdCustomParams() {
+		var customParams = {
+			contentid: '',
+			category: '',
+			topic: '',
+			tc: '',
+			refer: '',
+			abt: '',
+		};
+
+		customParams = addUrltargetingOverrides( customParams );
+
+		if ( typeof tmbi_ad_data !== 'undefined' && tmbi_ad_data.video_content ) {
+			customParams.pt = tmbi_ad_data.video_content;
+		}
+
+		if ( typeof ads_global_targeting !== 'undefined' ) {
+			customParams.contentid = ads_global_targeting.contentID;
+			customParams.category  = ads_global_targeting.category;
+			customParams.topic     = ads_global_targeting.topic;
+		}
+
+		// todo: grab value from ads_global_targeting.abt after timing issues are addressed.
+		if ( window.ab_variant ) {
+			customParams.abt = window.ab_variant;
+		}
+
+		if ( 'function' === typeof window.getSessionGUID ) {
+			customParams.TMCM = window.getSessionGUID();
+		}
+
+		if ( typeof window.queryUtils !== 'undefined' ) {
+			var trkId = window.queryUtils.getQueryParam( 'trkid' );
+			if ( trkId ) {
+				customParams.tc = trkId + '-video';
+			}
+		}
+
+		if ( sessionStorage.referralTrackingId ) {
+			customParams.refer = sessionStorage.referralTrackingId;
+		}
+
+		// gs_cat param should only be added on templates having in content videos.
+		tmbi_video_settings.targeting = wp.hooks.applyFilters( 'tmbi_video_global_targeting', tmbi_video_settings.targeting );
+
+		if (
+			typeof tmbi_video_settings.video_players !== 'undefined' &&
+			tmbi_video_settings.video_players.length &&
+			! jQuery( '.non-contextual-video' ).length &&
+			typeof tmbi_video_settings.targeting.gs_cat !== 'undefined'
+		) {
+			customParams.gs_cat = tmbi_video_settings.targeting.gs_cat.toString();
+		}
+
+		// The topic param always had a pipe after it in the previous version of the code, so we add one here.
+		customParams.topic = customParams.topic + '|';
+
+		customParams = wp.hooks.applyFilters( 'tmbi_video_cust_params', customParams );
+
+		var customParamsString = jQuery.param( customParams );
+
+		return encodeURIComponent( customParamsString );
+	}
+
+	/**
+	 * Returns Video Ad params for the VASTag.
+	 *
+	 * @returns string
+	 */
+	function getVideoAdParams() {
+		var videoParams = {
+			vid: '__item-mediaid__',
+			min_ad_duration: 4000,
+			max_ad_duration: 61000,
+			unviewed_position_start: 1,
+		}
+
+		var videoParamQureyString = '';
+		jQuery.each( videoParams, function ( key, value ) {
+			videoParamQureyString += '&' + key + '=' + value;
+		});
+
+		return videoParamQureyString;
+	}
+
+	/**
+	 * Adds URL overrides to the custom params for VasTag.
+	 *
+	 * @param {json} customParams Custom Parameters for Ad
+	 * @returns json
+	 */
+	function addUrltargetingOverrides( customParams ) {
+
+		if ( 'undefined' === typeof( customParams ) ) {
+			customParams = {};
+		}
+
+		queryParams = location.search.slice( location.search.indexOf( '?' ) + 1 ).split( '&' );
+
+		jQuery.each( queryParams, function( index, value ) {
+			try {
+				index       = decodeURI( value );
+				var matches = value.match( /targeting\[([^0-9].*)\]=(.*)/ );
+				if ( matches ) {
+					var key = matches[1];
+					customParams[key] = matches[2];
+				}
+			} catch ( e ) {
+				console.log( 'URL Targeting Parse Error', e );
+			}
+		});
+
+		return customParams;
+	}
+	
+	/**
+	 * Get the value of a query parameter from a URL.
+	 *
+	 * @param {string} url   URL.
+	 * @param {string} param Parameter name.
+	 *
+	 * @return {string}
+	 */
+	function getUrlParameter( url, param ) {
+		var match = url.match( new RegExp( '[?&]' + param + '=([^&]+)' ) );
+
+		if ( match ) {
+			return match[1];
+		}
+
+		return '';
+	}
+
+	return {
+		isAnyPartInViewport: isAnyPartInViewport,
+		getVasTagURL: getVasTagURL,
+		mobileWidth: 768,
+		viewportWidth: Math.max( document.documentElement.clientWidth, window.innerWidth || 0 ),
+		getUrlParameter: getUrlParameter,
+		getHomepageVideoSizes: getHomepageVideoSizes,
+		getAdSize: getAdSize,
+		getAdUnitName: getAdUnitName,
+		addUrltargetingOverrides: addUrltargetingOverrides
+	};
+})();

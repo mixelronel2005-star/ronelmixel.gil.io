@@ -1,0 +1,190 @@
+/* global jQuery bumblebee_nav_data */
+
+/**
+ * File navigation.js.
+ *
+ * Handles toggling the navigation menu for small screens and enables TAB key
+ * navigation support for dropdown menus.
+ */
+( function () {
+	var container, button, menu, links, i, len;
+
+	container = document.getElementById( 'site-navigation' );
+	if ( ! container ) {
+		return;
+	}
+
+	button = container.getElementsByTagName( 'button' )[0];
+	if ('undefined' === typeof button ) {
+		return;
+	}
+
+	menu = container.getElementsByTagName( 'ul' )[0];
+
+	// Hide menu toggle button if menu is empty and return early.
+	if ('undefined' === typeof menu ) {
+		button.style.display = 'none';
+		return;
+	}
+
+	menu.setAttribute( 'aria-expanded', 'false' );
+	if (-1 === menu.className.indexOf( 'nav-menu' ) ) {
+		menu.className += ' nav-menu';
+	}
+
+	button.onclick = function () {
+		if (-1 !== container.className.indexOf( 'toggled' ) ) {
+			container.className = container.className.replace( ' toggled', '' );
+			button.setAttribute( 'aria-expanded', 'false' );
+			menu.setAttribute( 'aria-expanded', 'false' );
+		} else {
+			container.className += ' toggled';
+			button.setAttribute( 'aria-expanded', 'true' );
+			menu.setAttribute( 'aria-expanded', 'true' );
+		}
+	};
+
+	// Get all the link elements within the menu.
+	links = menu.getElementsByTagName( 'a' );
+
+	// Each time a menu link is focused or blurred, toggle focus.
+	for ( i = 0, len = links.length; i < len; i++ ) {
+		links[i].addEventListener( 'focus', toggleFocus, true );
+		links[i].addEventListener( 'blur', toggleFocus, true );
+	}
+
+	/**
+	 * Sets or removes .focus class on an element.
+	 */
+	function toggleFocus()
+	{
+		var self = this;
+
+		// Move up through the ancestors of the current link until we hit .nav-menu.
+		while ( -1 === self.className.indexOf( 'nav-menu' ) ) {
+
+			// On li elements toggle the class .focus.
+			if ('li' === self.tagName.toLowerCase() ) {
+				if (-1 !== self.className.indexOf( 'focus' ) ) {
+					self.className = self.className.replace( ' focus', '' );
+				} else {
+					self.className += ' focus';
+				}
+			}
+
+			self = self.parentElement;
+		}
+	}
+
+	/**
+	 * Toggles `focus` class to allow submenu access on tablets.
+	 */
+	( function ( container ) {
+		var touchStartFn, i,
+			parentLink = container.querySelectorAll( '.menu-item-has-children > a, .page_item_has_children > a' );
+
+		if ('ontouchstart' in window ) {
+			touchStartFn = function ( e ) {
+				var menuItem = this.parentNode, i;
+
+				if ( ! menuItem.classList.contains( 'focus' ) ) {
+					e.preventDefault();
+					for ( i = 0; i < menuItem.parentNode.children.length; ++i ) {
+						if (menuItem === menuItem.parentNode.children[i] ) {
+							continue;
+						}
+						menuItem.parentNode.children[i].classList.remove( 'focus' );
+					}
+					menuItem.classList.add( 'focus' );
+				} else {
+					menuItem.classList.remove( 'focus' );
+				}
+			};
+
+			for ( i = 0; i < parentLink.length; ++i ) {
+				parentLink[i].addEventListener( 'touchstart', touchStartFn, false );
+			}
+		}
+	}( container ) );
+} )();
+
+var Bumblebee_Nav_Drawer = {
+	toggleNavDrawer: function() {
+		var isShowing = 'block' === jQuery( '.pure-menu-children.hamburger-menu-items' ).css( 'display' );
+
+		if ( ! isShowing ) {
+			Bumblebee_Nav_Drawer.open();
+		} else {
+			Bumblebee_Nav_Drawer.close();
+		}
+	},
+	open: function( menuWrapper ) {
+		if ( typeof menuWrapper === 'undefined' ) {
+			menuWrapper = Bumblebee_Nav_Drawer.getMenuWrapper();
+		}
+
+		jQuery( '.menu-hamburger-menu-container' )
+			.show();
+		jQuery( '.menu-hamburger-menu-container ul#menu' )
+			.addClass( 'active' );
+		jQuery( '.pure-menu-children.hamburger-menu-items' )
+			.addClass( 'menu-scroll' )
+			.css( 'left', '0' )
+			.show();
+		jQuery( '.hamburger-wrapper, .hamburger-close' ).show();
+		jQuery( '.menu-item-has-children' ).on( 'click', function() {
+			jQuery( '.pure-menu-children.hamburger-menu-items' ).removeClass( 'menu-scroll' );
+		} );
+
+		var dropDownMenu = jQuery( '.menu-hamburger-menu-container' );
+		dropDownMenu.appendTo( menuWrapper );
+		dropDownMenu.css( 'z-index', '10' );
+
+		Bumblebee_Nav_Drawer.updateSlinkyMenus();
+	},
+	close: function() {
+		jQuery( '.menu-hamburger-menu-container, .pure-menu-children.hamburger-menu-items' ).hide();
+		jQuery( '.hamburger-wrapper, .hamburger-close' ).hide();
+		jQuery( '.hamburger-wrapper').show();
+		jQuery( '.menu-hamburger-menu-container' ).css( 'z-index', '' );
+	},
+	updateSlinkyMenus: function() {
+		if( ! jQuery( '.menu-hamburger-menu-container' ).hasClass( 'slinky-menu' ) && 'function' === typeof jQuery().slinky ) {
+			jQuery( '.menu-hamburger-menu-container' ).slinky( {
+				title: true,
+				resize: true,
+				speed: 400,
+			} );
+
+			// Remove screen reader text from menu headings added by Slinky
+			jQuery( 'li > ul', jQuery( '.menu-hamburger-menu-container' ) ).each( function( index, element ) {
+				var label_text = jQuery(element)
+					.parent()
+					.find( 'a > span' )
+					.first()
+					.contents()
+					.filter( function( index, element ) {
+						return ! jQuery( element ).hasClass( 'screen-reader-text' );
+					} )
+					.text();
+
+				var parent_title = jQuery( element ).parent().parent().find( '> li.header .title' ).text();
+
+				jQuery( element ).find( '.header header' ).html( label_text );
+
+				if ( '' === parent_title ){
+					parent_title = bumblebee_nav_data.strings.main_menu_title;
+				}
+
+				var translated_parent_title = bumblebee_nav_data.strings.go_back_to_menu.replace( '{MENU_NAME}', parent_title);
+
+				jQuery( element ).find( '.header .back' ).html( '<span class="screen-reader-text">' + translated_parent_title + '</span>' );
+			} );
+		}
+	},
+	getMenuWrapper: function(){
+		var menuWrapper;
+		menuWrapper = jQuery( '.hamburger-wrapper' );
+		return menuWrapper;
+	}
+};

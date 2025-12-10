@@ -1,0 +1,58 @@
+/**
+ * Add GA page view event payload filter.
+ *
+ * @param {object} event_payload GA event payload.
+ * @param {object} digitalData Digital data.
+ *
+ * @return {object} GA event payload.
+ */
+wp.hooks.addFilter('tmbi_ga_page_view_event_payload_filter', 'tmbi_ad_density', function (event_payload, digitalData) {
+	let ad_density = wp.hooks.applyFilters('measured_ad_density', '');
+
+	event_payload.cd_ad_density = ad_density || '';
+	return event_payload;
+} );
+
+/**
+ * Add GA ad_render event payload filter.
+ *
+ * @param {object} event_payload GA event payload.
+ * @param {object} digitalData Digital data.
+ *
+ * @return {object} GA event payload.
+ */
+wp.hooks.addFilter( 'tmbi_ga_ad_render_event_payload_filter', 'tmbi_ad_density', function ( event_payload, digitalData ) {
+	event_payload.cd_thirdparty             = 'dynamic_ad';
+	event_payload.cd_content_module         = 'dynamic_ad';
+	event_payload.cd_content_name_click     = '';
+	event_payload.cd_content_position_click = '';
+	event_payload.cd_content_name_click     = '';
+	event_payload.cd_content_type           = '';
+	event_payload.cd_content_name           = '';
+	event_payload.cd_ads_inserted           = 0;
+	event_payload.cd_final_ad_density       = 0;
+	event_payload.cd_initial_ad_density     = 0;
+	event_payload.cd_target_ad_density      = 0;
+	event_payload.cd_main_content_height    = 0;
+	event_payload.cd_total_ad_height        = 0;
+	event_payload.cd_error                  = '';
+
+	if ( undefined !== digitalData && undefined !== digitalData.page && undefined !== digitalData.page.content ) {
+		event_payload.cd_content_type = digitalData.page.content.contentType || '';
+		event_payload.cd_content_name = digitalData.page.content.contentName || '';
+	}
+
+	if ( 'undefined' !== typeof daiData ) {
+		event_payload.cd_ads_inserted        = daiData.adsInserted || 0;
+		event_payload.cd_final_ad_density    = daiData.FinalAdDensity || 0;
+		event_payload.cd_initial_ad_density  = daiData.InitialAdDensity || 0;
+		event_payload.cd_target_ad_density   = daiData.targetDensity || 0;
+		event_payload.cd_main_content_height = daiData.contentHeight || 0;
+		event_payload.cd_total_ad_height     = daiData.totalAdHeight || 0;
+		event_payload.cd_error               = daiData.adsError || '';
+	} else {
+		event_payload.cd_error = 'DAI Feature is not enabled. Please enable the DAI Plugin to track the ad density.';
+	}
+
+	return event_payload;
+} );

@@ -1,0 +1,17 @@
+window.addEventListener("load", function () {
+    if (!window.wp || !wp.hooks) return;
+    var isRelishAllowed = false;
+    const btn = document.querySelector(".relish-shop");
+    if (!btn) return;
+
+    function toggleButton() {
+        isRelishAllowed = wp.hooks.applyFilters("tccIsConsentGiven", false, "tcc_targeting");
+        btn.hidden = !isRelishAllowed;
+    }
+    toggleButton();
+
+    // Re-run when consent changes (if ketch is available)
+    if (typeof ketch === "function") {
+        ketch("on", "consent", toggleButton);
+    }
+});

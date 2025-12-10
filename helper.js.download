@@ -1,0 +1,173 @@
+
+/**
+ * Global variable to store Ketch allowed consent
+ */
+window.KetchAllowedConsent = [];
+window.KetchPrevAllowedConsent = [];
+
+const childMap = {
+	C0002: [ 'C0002_1','C0002_2','C0002_3','C0002_4','C0002_5' ],
+	C0004: [ 'C0004_1','C0004_2','C0004_3','C0004_4','C0004_5','C0004_6','C0004_7','C0004_8' ],
+}
+
+function stampOriginalPurposes() {
+	document.querySelectorAll('script[type="text/plain"][data-purposes]')
+		.forEach(el => {
+			if (! el.dataset.purposesOriginal) {
+				el.dataset.purposesOriginal = el.getAttribute('data-purposes')
+			}
+	})
+}
+
+/**
+ * On click of "tmbi-cookie-preference-menu" class, open the Ketch consent preference center
+ * And also add event listener for Ketch consent event
+ */
+document.addEventListener( 'DOMContentLoaded', () => {
+	stampOriginalPurposes()
+	tccKetchClickPreferenceCenter();
+	tccKetchEventListen();
+} );
+
+/**
+ * Update every placeholder script's data-purposes to the allowed list
+ * @param {string[]} allowed
+ */
+function mapDataPurposes( allowed ) {
+	document.querySelectorAll( 'script[type="text/plain"][data-purposes]' )
+		.forEach( ( el ) => {
+			const parents = el.dataset.purposesOriginal.split( ' ' )
+			const result = []
+
+			parents.forEach( ( parent ) => {
+			if ( allowed.includes( parent ) ) {
+				result.push( parent )
+					const kids = childMap[ parent ] || []
+					kids.forEach( ( k ) => {
+						if ( allowed.includes( k )) {
+							result.push( k )
+						}
+					} )
+				}
+			} )
+
+			el.setAttribute( 'data-purposes', result.join( ' ' ) )
+	} )
+}
+
+/**
+ * Filter to set Ketch allowed consent
+ */
+function tccKetchAllowedConsent ( consent ) {
+	return window.KetchAllowedConsent;
+}
+wp.hooks.addFilter( 'tccAllowedConsent', 'tcc', tccKetchAllowedConsent );
+
+/**
+ * Callback function for Ketch consent event
+ * @param {Array} consent Consent data will be like { purposes: { 'C0001': true, 'C0002': false, 'C0004': true } }
+ *
+ * @return {void}
+ */
+function tccKetchConsentInit ( consent ) {
+	console.log( 'TCC V2 :: KETCH CONSENT :: ', consent );
+
+	let allowedConsent = Object.keys( consent.purposes ).filter( purpose => consent.purposes[ purpose ] );
+	window.KetchAllowedConsent = allowedConsent;
+
+	if ( window.KetchPrevAllowedConsent.length === 0 ) {
+		window.KetchPrevAllowedConsent = [ ...( window.KetchAllowedConsent || [] ) ];
+	}
+
+	mapDataPurposes( allowedConsent );
+}
+
+/**
+ * Callback function for Ketch user consent updated event
+ * @param {Array} consent Consent data will be like { purposes: { 'C0001': true, 'C0002': false, 'C0004': true } }
+ *
+ * @return {void}
+ */
+function tccKetchUserConsentUpdated ( consent ) {
+	console.log( 'TCC V2 :: KETCH CONSENT UPDATED :: ', window.KetchPrevAllowedConsent, window.KetchAllowedConsent );
+	wp.hooks.doAction( 'tccConsentUpdated', window.KetchPrevAllowedConsent, window.KetchAllowedConsent );
+	window.KetchPrevAllowedConsent = [ ...( window.KetchAllowedConsent || [] ) ];
+
+	let allowedConsent = Object.keys( consent.purposes ).filter( purpose => consent.purposes[ purpose ] );
+
+	mapDataPurposes( allowedConsent );
+}
+
+/**
+ * Updates the text and appearance of the cookie preference center link.
+ *
+ * @param {string} regionInfo - The region identifier supplied by Ketch.
+ * @return {void} This function does not return a value. It modifies the DOM directly by updating the specified
+ *                preference center element.
+ */
+function tccKetchChangePreferenceCenterText( regionInfo ) {
+	const preferenceCenterEl = document.querySelector( '.tmbi-cookie-preference-menu a' );
+	if ( !preferenceCenterEl ) {
+		return;
+	}
+
+	console.log( 'TCC V2 :: KETCH REGION INFO :: ' , regionInfo );
+
+	// All regions now use the same label.
+	const labelText = 'Your Privacy Choices';
+
+	// Clear existing children.
+	preferenceCenterEl.innerHTML = labelText;
+
+	// Create the <img>.
+	const privacyLogo = document.createElement( 'img' );
+
+	privacyLogo.src = window.tmbi_cc_ketch_helper_privacy_logo_url;
+	privacyLogo.alt = 'Privacy Options Logo';
+	privacyLogo.width = 24;
+	privacyLogo.height = 24;
+	privacyLogo.loading = 'lazy';
+	privacyLogo.decoding = 'async';
+	privacyLogo.style.verticalAlign = 'middle';
+	if ( window.innerWidth < 1024 ) {
+		privacyLogo.style.width = '34px';
+	} else {
+		privacyLogo.style.width = '24px';
+	}
+	privacyLogo.style.marginRight = '8px';
+
+	// Append logo and text.
+	preferenceCenterEl.parentNode.prepend( privacyLogo );
+}
+
+/**
+ * Method to bind click event for preference center link
+ */
+function tccKetchClickPreferenceCenter () {
+	let menuLink = document.querySelector( '.tmbi-cookie-preference-menu' );
+
+	if ( !menuLink ) {
+		return;
+	}
+
+	menuLink.addEventListener( 'click', function () {
+		if ( typeof ketch !== 'undefined' ) {
+			ketch('showExperience', {
+				preferenceOptions: {
+					tab: 'consentsTab'
+				}
+			})
+		}
+	} );
+}
+
+/**
+ * Listen Ketch consent event
+ */
+function tccKetchEventListen () {
+	if ( typeof ketch !== 'undefined' ) {
+		ketch( 'on', 'consent', tccKetchConsentInit );
+		ketch( 'on', 'regionInfo', tccKetchChangePreferenceCenterText );
+		ketch( 'on', 'userConsentUpdated', tccKetchUserConsentUpdated );
+	}
+}

@@ -1,0 +1,117 @@
+/* global jQuery, wp, tmbi:writable, tmbi_visitors */
+/**
+ * TMBI Visitor library.
+ *
+ * Adds functionality for "logged-in" visitors, not to WordPress
+ * but to a third party system, supporting auth, comments, bookmarks
+ * and more.
+ *
+ * @package tmbi-visitors
+ */
+
+tmbi = window.tmbi || {};
+getCookie = window.getCookie || function(cname) {
+	var name = cname + "=";
+		var decodedCookie = decodeURIComponent(document.cookie);
+		var ca = decodedCookie.split(';');
+		for (var i = 0; i < ca.length; i++) {
+		  var c = ca[i];
+		  while (c.charAt(0) == ' ') {
+			c = c.substring(1);
+		  }
+		  if (c.indexOf(name) == 0) {
+			return c.substring(name.length, c.length);
+		  }
+		}
+		return '';
+};
+
+/**
+ * Site visitor state.
+ */
+function Visitor() {
+	var self = this;
+
+	self.init_user = function() {
+		self.user = {
+			guid: window.getCookie( 'ID' ),
+			profile: {
+				username: window.getCookie( 'ScreenName' ),
+				firstName: '',
+				lastName: '',
+				email: '',
+				bookmarks: [], // e.g. Recipe Box.
+			}
+		};
+	};
+
+	self.set_local_data = function() {
+
+		var user_data  = {};
+		var email      = window.getCookie( 'Email' );
+
+		if ( ! email ) {
+			return;
+		}
+
+		var email_hash = self.get_email_hash_sha256( email );
+
+		if ( ! email_hash ) {
+			return;
+		}
+
+		user_data['email'] = email_hash;
+		localStorage.setItem( 'user', JSON.stringify( user_data ) );
+	}
+
+	self.get_email_hash_sha256 = function (email){
+		email = email.toLowerCase();
+		if ( email ) {
+			return CryptoJS.SHA256( email ).toString();
+		}
+		return '';
+	}
+
+	self.get_user = function() {
+		return self.user;
+	};
+
+	// Returns array of URL query string key/values (IE-compatible).
+	self.get_url_parameters = function() {
+		var urlParams = {};
+		window.location.search.replace(
+			/[?&]+([^=&]+)=([^&]*)/gi,
+			function(m,key,value) {
+				urlParams[key] = value;
+			}
+		);
+		return urlParams;
+	};
+	// Retrieves the value of a URL query string parameter (IE-compatible).
+	self.get_url_param_value = function( parameter ) {
+		var urlParameter = '';
+		if (window.location.href.indexOf( parameter ) > -1) {
+			urlParameter = self.get_url_parameters()[parameter];
+		}
+		return decodeURIComponent( urlParameter.split( '#_=_' )[0] );
+	};
+
+	self.init_user();
+
+	return {
+		get_user: self.get_user,
+		get_email_hash_sha256: self.get_email_hash_sha256,
+		get_url_param_value: self.get_url_param_value,
+		get_url_parameters: self.get_url_parameters,
+		set_local_data: self.set_local_data,
+	};
+
+}
+
+document.addEventListener( 'DOMContentLoaded', function() {
+	if ( tmbi && tmbi.visitor && tmbi.visitor.set_local_data ) {
+		tmbi.visitor.set_local_data();
+	}
+});
+
+tmbi.visitor = new Visitor();

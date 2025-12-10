@@ -1,0 +1,61 @@
+/**
+ * Initializes comscore tracking for JW players for backward compatibility with older versions of pup-comscore.
+ *
+ * @package pup-video
+ */
+
+/* global comscore_vars, console, ads_global_targeting, ns_ */
+(function() {
+	var cs_c2 = '6034767';
+	var c3;
+
+	if ( 'undefined' !== typeof comscore_vars ) {
+		cs_c2 = comscore_vars.c2;
+
+		var siteData = {
+			'toh': 'taste of home',
+			'rdg': 'reader\'s digest',
+			'fhm': 'family handyman',
+			'bnb': 'birdsandblooms',
+			'hlt': 'thehealthy'
+		};
+
+		if ( 'undefined' !== typeof comscore_site_vars && comscore_site_vars.site_id ) {
+			c3 = siteData[ comscore_site_vars.site_id ];
+		}
+	}
+
+	if ( ! c3 ) {
+		console.warn( 'JW Player', 'Not initializing comscore: c3 is undefined.' );
+		return;
+	}
+
+	/**
+	 * Initializes comscore tracking for a JW player instance.
+	 *
+	 * @param jwp JW Player instance.
+	 */
+	function initComscoreTracking( jwp ) {
+		var comscoreArgs = {
+			publisherId: cs_c2,
+			labelmapping: 'c3="' + c3 + '",ns_st_ge="*null",ns_st_ia="*null",ns_st_ce="*null",ns_st_ddt="*null",ns_st_tdt="*null"'
+		};
+		ns_.ComscoreJWPlayerPlugin( jwp, comscoreArgs );
+	}
+
+	wp.hooks.addAction( 'tmbi_video_init_jw_comscore', 'tmbi/pup-comscore/jw-player-comscore', initComscoreTracking );
+
+	if ( 'undefined' !== typeof( jwp_is_ready ) && jwp_is_ready == true ) {
+		tmbi_video_settings.video_players.forEach(function(rd_video) {
+			var player_id = rd_video.player_id;
+			jwp = window.jw_players[player_id];
+   
+			jwp.on(
+				'ready',
+				function () {
+					initComscoreTracking( jwp );
+				}
+			);
+	   });
+	}
+})();

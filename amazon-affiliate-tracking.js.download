@@ -1,0 +1,40 @@
+/**
+ * Update Amazon links with affiliate tracking parameters.
+ */
+function tmbiUpdateAmazonLinks() {
+	if ( typeof amazonAffiliateTrackingData === "undefined" || ! amazonAffiliateTrackingData.disclaimer ) {
+		return;
+	}
+
+	var tmbiAmazonAffiliateSource = document.referrer;
+	var tmbiAmazonAffiliateRefUrl = document.location.href;
+	var tmbiAmazonAffiliateLinks  = document.getElementsByTagName( "a" );
+
+	for ( var i = 0; i < tmbiAmazonAffiliateLinks.length; i++ ) {
+		try {
+			var url = new URL( tmbiAmazonAffiliateLinks[i].href );
+		}
+		catch ( e ) {
+			continue;
+		}
+		var regex = /.*amazon./;   
+		
+		if ( ! url.hostname.match( regex ) ) {
+			continue;
+		}
+
+		if ( ! url.searchParams.has( "asc_refurl" ) ) {
+			url.searchParams.set( "asc_refurl", tmbiAmazonAffiliateRefUrl );
+		}
+
+		if ( tmbiAmazonAffiliateSource && ! url.searchParams.has( "asc_source" ) ) {
+			url.searchParams.set( "asc_source", tmbiAmazonAffiliateSource );
+		}
+
+		tmbiAmazonAffiliateLinks[i].href = decodeURIComponent( url );
+	}
+}
+
+document.addEventListener( "DOMContentLoaded", function() {
+	tmbiUpdateAmazonLinks();
+});

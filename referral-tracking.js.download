@@ -1,0 +1,33 @@
+(function () {
+  // getting referrer if any
+  var referrer = document.referrer,
+    anchorElem,
+    anchorHostName;
+
+  /* list of domains that we have
+    in future if we can make it generic wherein we don't need to have this domains.
+    eg. From a.href we can get the hostname which will be like www.google.com and just do a.pathname.replace('www.','') will give google.com which can be passed directly
+  */
+  var domains = referrers_list || {};
+
+  // check for referrer and if it's there take the host name from anchor tag
+  if (referrer) {
+    anchorElem = document.createElement('a');
+    anchorElem.href = referrer;
+    //replace the www. since some sites comes as flipboard.com or www.flipboard.com so it will not break on any scenarios
+    anchorHostName = anchorElem.hostname && anchorElem.hostname.replace('www.','');
+  }
+
+  // check whether available in session.
+  var referralTrackingExist = sessionStorage.referralTrackingId;
+
+  // if not in session and is in list of domains set the referrer.
+  if (anchorElem && ! referralTrackingExist && domains[anchorHostName] ) {
+    sessionStorage.referralTrackingId = domains[anchorHostName];
+  }
+
+  // This referral hook modify the refer if any.
+  wp.hooks.addFilter( 'referral_tracking', 'tmbi/referral-tracking/init', function( targeting ) {
+		return sessionStorage.referralTrackingId ? sessionStorage.referralTrackingId : targeting;
+	});
+}());

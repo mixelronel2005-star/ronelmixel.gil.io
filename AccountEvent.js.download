@@ -1,0 +1,69 @@
+/**
+ * Account Events.
+ *
+ * @package tmbi-account-events
+ */
+
+/**
+ * Filter to handle Registration Event
+ */
+wp.hooks.addFilter(
+	'tda_registration_start_filter',
+	'tmbi-data-analytics',
+	function( eventData, digitalData ) {
+		var payload = {};
+
+		if ( undefined !== digitalData.registration && undefined !== digitalData.registration.newRegSource ) {
+			payload[ 'cd_registration_type' ] = digitalData.registration.newRegSource;
+		}
+
+		eventData.eventLabel = null;
+		eventData.payload    = payload;
+
+		return eventData;
+	}
+);
+
+/**
+ * Action to handle Registration Event
+ */
+wp.hooks.addAction(
+	'tda_registration_start',
+	'tmbi-data-analytics',
+	function( digitalData ) {
+		var filteredData = wp.hooks.applyFilters( 'tda_registration_start_filter', {}, digitalData );
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'account', 'create_account', digitalData, filteredData.eventLabel, filteredData.payload );
+	}
+);
+
+/**
+ * Filter to handle Registration Complete Event
+ */
+wp.hooks.addFilter(
+	'tda_registration_complete_filter',
+	'tmbi-data-analytics',
+	function( eventData, digitalData ) {
+		var payload = {};
+
+		if ( undefined !== digitalData.registration && undefined !== digitalData.registration.newRegSource ) {
+			payload['cd_registration_type'] = digitalData.registration.newRegSource;
+		}
+
+		eventData.eventLabel = null;
+		eventData.payload    = payload;
+
+		return eventData;
+	}
+);
+
+/**
+ * Action to handle Registration Complete Event
+ */
+wp.hooks.addAction(
+	'tda_registration_complete',
+	'tmbi-data-analytics',
+	function( digitalData ) {
+		var filteredData = wp.hooks.applyFilters( 'tda_registration_complete_filter', {}, digitalData );
+		wp.hooks.doAction( 'tmbi_ga_send_event', 'account', 'registration_complete', digitalData, filteredData.eventLabel, filteredData.payload );
+	}
+);

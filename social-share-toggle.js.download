@@ -1,0 +1,22 @@
+/**
+ * Add social shore buttons to a toggle
+ * in single recipe template
+ *
+ */
+
+"use strict";
+(function() {
+	// main vars
+	var shareToggle = document.getElementById("social-share-toggle"),
+	    shareButtons = document.querySelector(".recipe-toolbar__share-buttons");
+
+	// bail if newsletter doesn't exist
+	if (!shareToggle) {
+		return;
+	}
+
+	shareToggle.addEventListener("click", function(e) {
+		e.preventDefault();
+		shareButtons.classList.toggle("-open");
+	});
+})(window);

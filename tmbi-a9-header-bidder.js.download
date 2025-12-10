@@ -1,0 +1,161 @@
+(function(){
+	console.log( 'Ad Stack', 'A9', 'Calling A9 init with bidTimeout', amazon_timeout );
+	// @todo: Use localize_script to define these values.
+	var amazon_timeout = 1000;
+	apstag.init({
+		pubID: '3235',
+		adServer: 'googletag',
+		bidTimeout: amazon_timeout,
+		deals: true
+	});
+
+	var a9Ads = (function () {
+		'use strict';
+		/**
+		 * Ask A9 for bids
+		 * @param slot_data array|object The slot or array of slots to bid on
+		 * @param callback callable The function to run after A9 responds, will receive bids and apstag object
+		 */
+		function get_a9_bids( slot_data, callback ) {
+			console.log( 'Ad Stack', 'A9', 'Calling A9 for slot(s)', slot_data );
+			var apstag_slots;
+			if ( slot_data.constructor === Array ) {
+				apstag_slots = slot_data;
+			} else {
+				apstag_slots = [{
+					slotID: slot_data.id, // @todo: support slotID for consistency
+					sizes: slot_data.size,
+					slotName: slot_data.slotName
+				}];
+			}
+			var start = (new Date).getTime();
+			console.log( 'Ad Stack', 'A9', 'Calling fetchBids with slots', apstag_slots, 'and timeout', amazon_timeout );
+			apstag.fetchBids({
+				slots: apstag_slots,
+				timeout: amazon_timeout
+			}, function ( bids ) {
+				var end = (new Date).getTime();
+				console.log( 'Ad Stack', 'A9', 'Got response for slots', apstag_slots, 'in', ( end - start ), 'milliseconds', bids );
+
+				//This below line is for tracking the bids for automation purpose for TMBI Log Manager Plugin
+				if (typeof wp !== 'undefined') {
+          wp.hooks.doAction( 'show_ads_log', start, end, slot_data );
+        }
+				callback( bids, apstag );
+			});
+		}
+
+		return {
+			get_a9_bids: get_a9_bids
+		}
+	}());
+
+	wp.hooks.addFilter( 'header_bidders', 'tmbi/pup-a9-header-bidder/init', function( bidders ) {
+		var A9 = function( a9_service ){
+			var self = this;
+			self.a9_service = a9_service;
+			self.apstag = null;
+			var got_bids = false;
+
+			var ad_slot_to_a9_ad = function( ad_slot ) {
+				return {
+					slotID: ad_slot.id,
+					sizes: ad_slot.size,
+					slotName: ad_slot.slotName,
+				}
+			};
+
+			self.get_bids = function( slots ) {
+
+				if ( ! check_a9_bidder_available() ) {
+					update_a9_bidder_error_at_page_level();
+					console.log( 'Ad Stack', 'A9', 'Apstag A9 not loaded. Bidder NOT available.' );
+					return;
+				}
+
+				console.log( 'Ad Stack', 'Getting A9 bids' );
+				var a9to = setTimeout( function() {
+					console.log( 'Ad Stack', 'A9 get_bids timeout' );
+				}, amazon_timeout );
+
+				return new Promise( function( resolve, reject, notify ) {
+					self.a9_service.get_a9_bids( slots.map( ad_slot_to_a9_ad ), function( bids, apstag ) {
+						clearTimeout( a9to );
+						console.log( 'Ad Stack', 'Got A9 bids' );
+						self.apstag = apstag;
+						got_bids = true;
+						resolve( {
+							bidder: 'A9',
+							bids: bids
+						} );
+					} );
+				});
+			}
+
+			self.set_bids = function() {
+				console.log( 'Ad Stack', 'Trying to set A9 bids' );
+				return new Promise( function( resolve, reject, notify ) {
+					if ( self.apstag && got_bids ) {
+						console.log( 'Ad Stack', 'A9 bids set' );
+						self.apstag.setDisplayBids();
+						resolve();
+					} else {
+						console.log( 'Ad Stack', 'A9 bids not set' );
+						resolve();
+					}
+				});
+			}
+			return this;
+		}
+
+		bidders.push( new A9( a9Ads ) );
+		return bidders;
+	})
+})()
+
+/**
+ * Checks if A9 bidder is available.
+ *
+ * @returns bool
+ */
+function check_a9_bidder_available() {
+	if ( 'undefined' !== typeof( apstagLOADED ) && true === apstagLOADED ) {
+		return true;
+	}
+
+	return false;
+};
+
+/**
+ * Sets the error targeting at page level for A9.
+ *
+ * @returns void
+ */
+function update_a9_bidder_error_at_page_level() {
+	if ( 'undefined' === typeof( googletag ) || 'undefined' === typeof( googletag.pubads ) ) {
+		return;
+	}
+
+	if ( 'undefined' === typeof( googletag.pubads().getTargeting ) || 'undefined' === typeof( googletag.pubads().setTargeting ) ) {
+		return;
+	}
+
+	var errorTargeting              = [];
+	var existingErrorTargetingArray = googletag.pubads().getTargeting( 'error' );
+
+	if ( ! Array.isArray( existingErrorTargetingArray ) ) {
+		existingErrorTargetingArray = [];
+	}
+
+	if ( 0 < existingErrorTargetingArray.length ) {
+		errorTargeting = existingErrorTargetingArray[0];
+		errorTargeting = errorTargeting.split( ',' );
+	}
+
+	if ( errorTargeting.includes( 'amzn' ) ) {
+		return;
+	}
+
+	errorTargeting.push( 'amzn' );
+	googletag.pubads().setTargeting( 'error', errorTargeting.toString() );
+};

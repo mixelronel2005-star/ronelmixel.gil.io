@@ -1,0 +1,751 @@
+/* global  jwplayer moatjw tmbi_ad_data tmbi_video_settings ns_ $ wp, jwplayer_data */
+/* eslint no-console: ["error", { allow: ["warn", "error", "log"] }] */
+
+var jw_loaded             = false;
+var jw_initialized        = false;
+var videoAdsStatus        = false;
+var jw_ads_check_limit    = 3;
+var jw_ads_check_interval = 500;
+var jwp_is_ready          = false;
+
+if ( 'undefined' !== typeof( tmbi_video_settings ) ) {
+	if ( 'undefined' !== typeof( tmbi_video_settings.jw_ads_check_limit ) ) {
+		jw_ads_check_limit = tmbi_video_settings.jw_ads_check_limit;
+	}
+
+	if ( 'undefined' !== typeof( tmbi_video_settings.jw_ads_check_interval ) ) {
+		jw_ads_check_interval = tmbi_video_settings.jw_ads_check_interval;
+	}
+}
+
+var jw_instance = {
+	/**
+	 * Get the ad settings to use for a JW player instance on initial setup.
+	 *
+	 * @param {object} player JW Player instance.
+	 */
+	getAdvertisingSettings: function( player ) {
+		var adSettings = {
+			admessage: 'This video will resume in xx seconds',
+			adscheduleid: 'DPCwJXPi',
+			client: 'googima',
+			cuetext: 'Advertisement',
+			schedule: jw_instance.getAdSchedule( player.getDuration() ),
+			skipmessage: 'Skip ad in xx seconds'
+		};
+
+		if ( Object.assign ) {
+			return Object.assign( {}, adSettings, tmbi_video_settings.advertising_settings );
+		}
+
+		return mergeObject.call( adSettings, tmbi_video_settings.advertising_settings );
+	},
+
+	/**
+	 * Get ad schedule based on video duration.
+	 *
+	 * @param {Number} duration Video duration in seconds.
+	 *
+	 * @return {[]}
+	 */
+	getAdSchedule: function( duration ) {
+		var midrollOffset = jw_instance.getMidrollAdsOffset();
+		var adSchedule    = [
+			{
+				offset: 'pre',
+				type: 'linear',
+				tag: jw_instance.getAdTagUrl( 'video' )
+			},
+		];
+
+		if ( midrollOffset && duration >= jwplayer_data.midroll_minimum_video_duration ) {
+			adSchedule.push(
+				{
+					offset: midrollOffset,
+					type: 'linear',
+					tag: jw_instance.getAdTagUrl( 'video2' )
+				}
+			);
+		}
+
+		return adSchedule;
+	},
+
+	/**
+	 * Gets the midroll ad offset value to be used based on the the selected settings.
+	 *
+	 * @returns int|string
+	 */
+	getMidrollAdsOffset: function() {
+		if ( 'true' !== jwplayer_data.midrolls_enabled ) {
+			return '';
+		}
+
+		switch ( jwplayer_data.midroll_offset_type ) {
+			case 'Number':
+				return parseInt( jwplayer_data.midroll_offset_number );
+			case 'Timecode':
+				return jwplayer_data.midroll_offset_timecode;
+			case 'Percent Completion':
+				return jwplayer_data.midroll_offset_percent;
+		}
+
+		return '';
+	},
+
+	/**
+	 * Get the ad tag URL for a video ad slot.
+	 *
+	 * @param {string} slot Ad slot name, e.g. 'video'.
+	 *
+	 * @return {string} VAST ad tag URL.
+	 */
+	getAdTagUrl: function( slot ) {
+		var macroTag = '&tags=__item-tags__';
+		var plcmtType;
+		if ( tmbi_video_utils.viewportWidth < tmbi_video_utils.mobileWidth ) {
+			plcmtType = ( tmbi_video_settings.video_players[0].autoplay_mobile === 'true' ) ? '2' : '1';
+		} else {
+			plcmtType = ( tmbi_video_settings.video_players[0].autoplay === 'true' ) ? '2' : '1';
+		}
+
+		var adTagUrl  = tmbi_video_utils.getVasTagURL( slot ) + encodeURIComponent( macroTag ) + '&plcmt=' + plcmtType;
+
+		var muteSetting = ( tmbi_video_settings.video_players[0].mute === 'true' ) ? '1' : '0';
+		adTagUrl       += '&vpmute=' + muteSetting;
+		console.log( 'JW Player', 'Got VAST ad tag URL', adTagUrl );
+		return adTagUrl;
+	},
+
+	/**
+	 * JW playlist item callback.
+	 *
+	 * @param {object} item  Playlist item.
+	 * @param {int}    index Playlist item index.
+	 */
+	playlistItemCallback: function( item, index ) {
+		return jw_instance.setAdScheduleForPlaylistItem( item, index );
+	},
+
+	/**
+	 * Set the ad schedule for a playlist item.
+	 * Returns a promise that resolves to the new playlist item after header
+	 * bidding is complete and the ad schedule is set.
+	 *
+	 * @param {object} item     Playlist item.
+	 * @param {int}    index    Playlist item index.
+	 *
+	 * @return Promise
+	 */
+	setAdScheduleForPlaylistItem: function( item, index ) {
+		var duration         = '&contentlength=' + item.duration;
+		var playlistPosition = '&playlistpos=' + index;
+		var customParams     = encodeURIComponent( duration + playlistPosition );
+		var newAdSchedule    = jw_instance.getAdSchedule( item.duration );
+		var promises         = newAdSchedule.map( function( adScheduleEntry ) {
+			adScheduleEntry.tag += customParams;
+			
+			return adScheduleEntry;
+		} );
+
+		return Promise.all( promises )
+			.then( function( newAdSchedule ) {
+				item.adschedule = newAdSchedule;
+				return item;
+			} );
+	},
+
+	/**
+	 * Add back button to a video player.
+	 *
+	 * @param {object} jwp JW player instance.
+	 */
+	addVideoBackButton: function( jwp ) {
+
+		var player = jwp;
+		/**
+		 * Adds the Back button to the video control
+		 * @image - Button icon
+		 * @label - Tooltip label for button
+		 * @callback - function to be called onclick of button
+		 * @id - Button id
+		 * @class - Button class
+		 */
+		jwp.addButton( '<svg xmlns="http://www.w3.org/2000/svg" class="jw-svg-icon jw-svg-icon-prev" viewBox="0 0 240 240"><path transform="translate(240, 0) scale(-1, 1) " d="M165,60v53.3L59.2,42.8C56.9,41.3,55,42.3,55,45v150c0,2.7,1.9,3.8,4.2,2.2L165,126.6v53.3h20v-120L165,60L165,60z"></path></svg>', "Prior Video: Return to last video", returnVid, "backButton", "backBtn" );
+
+		/**
+		 *  Fetch the previously played video item in playlist &
+		 *  Set that video index to back button
+		 */
+		function returnVid() {
+			var i = player.getPlaylistIndex();
+			if (i !== 0) {
+				player.playlistItem(i-1);
+			} else {
+				player.playlistItem(i);
+			}
+		}
+
+		// Event listener used to move the Back button from right to the left side of the control bar prior to playback.
+		jwp.on('beforePlay', function () {
+			var one = document.querySelectorAll('.jw-button-container');
+			//For multiple videos, move the back button from right to left for all instances of button
+			for ( var i = 0; i < one.length; i++ ) {
+				var two = one[i].getElementsByClassName("backBtn")[0];
+				one[i].insertBefore(two, one[i].childNodes[2]);
+			}
+		})
+	},
+
+	/**
+	 * This function works like a polyfill wherever Object.assign doesn't work.
+	 * @param args
+	 * @returns {mergeObject}
+	 */
+	mergeObject: function (args) {
+		var targetObj = this;
+		for (var key in args) {
+			if (args.hasOwnProperty(key)) {
+				this[key] = args[key];
+			}
+		}
+		return targetObj;
+	},
+
+	/**
+	 *  So when autopause is true and sticky is false and if the user scrolls then the video should be paused
+	 *  if the video is not in the current viewport of the user.
+	 * @param player_id
+	 * @param view
+	 * @param timeout
+	 */
+	scrollCallback: function(player_id, view, timeout) {
+		if (timeout) {
+			window.cancelAnimationFrame(timeout);
+		} // This is fires based upon the page paint. So it runs the next time a page paint is requested //
+		timeout = window.requestAnimationFrame(function () {
+			var element = jQuery('#' + player_id);
+			var visible = tmbi_video_utils.isAnyPartInViewport(element);  // check if its in the element is in the view //
+			console.log('visible at', visible);
+			if (visible > view) {
+				if( window.jw_players[player_id].getConfig().pauseReason !== 'interaction' ) { //check if the player is paused manually //
+					window.jw_players[player_id].play();
+					console.log('Ad/Video being played');
+				}
+			}
+			else {
+				window.jw_players[player_id].pause();
+				console.log('Ad/Video being paused');
+			}
+
+		});
+	},
+
+	/**
+	 * Initialize all JW players on the page.
+	 */
+	initializePlayers: function() {
+		//This is a variable for player state floating
+		var floatCheck = { playing:true, floatevt: false };
+		tmbi_video_settings.video_players.forEach(function (rd_video) {
+			if( rd_video.type_of_player.toLowerCase() !== 'jw' ) {
+				return false;
+			}
+			var player_id = rd_video.player_id;
+			var video_id = rd_video.video_id;
+			var video_base_url = ( typeof rd_video.video_base_url === 'string' ) ? rd_video.video_base_url : 'source not available';
+			var data_video_id = rd_video.data_video_id;
+			var sticky = rd_video.sticky;
+			var autoplay = rd_video.autoplay;
+			var mute = rd_video.mute;
+			var comscore = rd_video.comscore;
+			var ads = ( ( 'true' === rd_video.ads ) && videoAdsStatus );
+			var native = rd_video.native;
+			var autopause = rd_video.autopause;
+			var view = rd_video.view;
+			var sticky_mobile_offset = rd_video.jwp_sticky_mobile_offset || 0;
+			var sticky_mobile = rd_video.jwp_sticky_mobile;
+			var sticky_offset = rd_video.jwp_sticky_offset || 0;
+			var sticky_position = 'bottom';
+			var pre_sticky_position = sticky_position;
+			var pre_sticky_offset = sticky_offset;
+			var tab_pause = rd_video.tab_pause;
+			var embed_video = rd_video.embed_video; /** This is to handle the link added in popular section module **/
+			var playlist = 'https://cdn.jwplayer.com/v2/media/' + video_id;
+
+			if ( rd_video.is_jw_playlist === '1' ) {
+				playlist = 'https://cdn.jwplayer.com/v2/playlists/' + video_id;
+			}
+
+			if ( tmbi_video_utils.viewportWidth < tmbi_video_utils.mobileWidth ) {
+
+				autopause = rd_video.autopause_mobile;
+				sticky_offset = sticky_mobile_offset;
+				sticky_position = 'top';
+				pre_sticky_position = sticky_position;
+				pre_sticky_offset = sticky_offset;
+				sticky = sticky_mobile === 'true' ? 'true' : 'false';
+				autoplay = rd_video.autoplay_mobile === 'false' ? 'false' : autoplay;
+			}
+			/** This is to handle the link added in popular section module. If true override the playlist **/
+			if ( embed_video != 'false' ) {
+				playlist = embed_video;
+			} /** This is to handle the link added in popular section module **/
+
+			console.log('JW Player', rd_video);
+			var video_element = document.getElementById(player_id);
+			if (video_element) {
+				window.jw_players[player_id] = jwplayer(video_element);
+
+				var options = {
+					playlist: playlist,
+					floating: sticky,
+					autostart: autoplay,
+					mute: mute,
+				};
+
+				if ('undefined' !== typeof (rd_video.repeat)) {
+					options.repeat        = rd_video.repeat;
+					options.nextUpDisplay = rd_video.nextUpDisplay;
+				}
+
+				var adStackEnabled = 'undefined' !== typeof ads_global_targeting;
+				if ( true === ads && adStackEnabled ) {
+					options.advertising = jw_instance.getAdvertisingSettings( window.jw_players[ player_id ] );
+				} else {
+					options.advertising = {
+						preloadAds: 'false'
+					};
+				}
+
+				//Turned off JW Recommendations//
+				if ( rd_video.disable_recommendations == 'true' ) {
+					options.related = {
+						displayMode: 'none'
+					}
+				}
+
+				var jwp = window.jw_players[player_id];
+
+				/**
+				 * Allows filtering of the options for a JW player instance.
+				 *
+				 * @param {object} options  Config options for JW player.
+				 * @param {object} rd_video Video shortcode settings.
+				 *
+				 * @return {object}
+				 */
+				options = wp.hooks.applyFilters( 'tmbi_video_jw_player_options', options, rd_video );
+
+				jwp.setup(options);
+
+				if ( 'true' === comscore ) {
+					jwp.on(
+						'ready',
+						function () {
+							jwp_is_ready = true;
+							wp.hooks.doAction( 'tmbi_video_init_jw_comscore', jwp );
+						}
+					);
+				}
+
+				var scrollCheck = false, timeout;
+				function stopPlayers() {
+					//get the config for the player
+					var config = jwp.getConfig();
+					// check the player has sticky and is not stick and playing. Also cthis check should be only there when the main container is not in view
+					if (floatCheck.playing && config.floating && !jQuery('#' + player_id).hasClass('jw-flag-floating') && !tmbi_video_utils.isAnyPartInViewport(jQuery('#' + player_id))) {
+						window.jw_players[player_id].pause();
+						floatCheck.floatevt = true;
+					}
+					// playing started not required to check again the sticky
+					floatCheck.playing = false;
+
+					tmbi_video_settings.video_players.forEach(function(rd_video) {
+						if( player_id != rd_video.player_id ) {
+							window.jw_players[rd_video.player_id].pause();
+							window.jw_players[rd_video.player_id].stop();
+						}
+					});
+					if( !scrollCheck &&  sticky == 'false' && autopause == 'true') {
+						window.addEventListener('scroll', function () {
+							jw_instance.scrollCallback(player_id, view, timeout);
+							scrollCheck  = true;
+						}, false);
+					}
+				}
+
+				jwp.on('adImpression', function (event) {
+					//moat plugin to track if it's enabled
+					if( typeof wp != 'undefined' ) {
+						wp.hooks.doAction( 'jwp_stop_player_event','jwp-moat', event, this, rd_video );
+					}
+					stopPlayers();
+				});
+
+				jwp.on('play', stopPlayers);
+
+				jwp.on('adPlay', stopPlayers);
+
+				jwp.on('float', function (evt) {
+					if (floatCheck.floatevt) {
+						window.jw_players[player_id].play();
+						// This no longer needed so making it falsy
+						floatCheck.floatevt = false;
+					}
+					var $jw_content = document.querySelector('#' + player_id + ' .jw-wrapper.jw-reset');
+					if ($jw_content && evt.floating) {
+						$jw_content.style[sticky_position] = sticky_offset + 'px';
+					} else {
+						$jw_content.style[sticky_position] = '';
+					}
+					// Display close button on stickied video //
+					jQuery( '#' + player_id + ' .jw-flag-floating .jw-wrapper .jw-float-icon' ).css({
+						'display':'flex',
+						'pointer-events': 'all',
+						'cursor': 'pointer'
+					});
+					jQuery( '.jw-flag-floating .jw-wrapper .video-content-link' )
+						.css( 'top', '11px' )
+						.css( 'right', '42px');
+				});
+
+				jwp.on( 'viewable', function( evt ) {
+					
+				
+					jQuery( '.jw-wrapper .video-content-link' )
+						.not( '.jw-flag-floating .video-content-link' )
+						.css( 'top', '0' )
+						.css( 'right', '0' )
+						.parent()
+						.attr( 'data-vid', data_video_id )
+						.attr( 'data-vsrc', video_base_url );
+				} );
+
+				if (native === 'true') {
+					window.jw_players[player_id].resize(960, 540);
+				}
+
+				if ( tab_pause == 'true' && tmbi_video_utils.viewportWidth > 1023 ) {
+					document.addEventListener('visibilitychange', function() {
+						var pause_reason = jwp.getConfig().pauseReason;
+						if ( document.hidden ) {
+							jwp.pause();
+							console.log('Tab is hidden');
+						} else if ( pause_reason !== 'interaction' && autoplay !== 'false' && $( jwp.getContainer() ).is( ':visible' ) ) {
+							jwp.play();
+							console.log('Tab is visible');
+						}
+					});
+				}
+
+				window.addEventListener('orientationchange', function() {
+					if ( tmbi_video_utils.viewportWidth < 768 && sticky === 'true' ) {
+						if (window.orientation == 0) {
+							sticky_position = pre_sticky_position;
+							sticky_offset = pre_sticky_offset;
+							var $jw_content = document.querySelector('#'+ player_id+ ' .jw-wrapper.jw-reset');
+							$jw_content.style[sticky_position] = sticky_offset + 'px';
+						} else {
+							// To escape from auto fullscreen in landscape this was implemented.
+							setTimeout(function () {
+								window.jw_players[player_id].setFullscreen(false);
+							}, 500);
+						}
+					}
+				}, false);
+
+				// Run any JW player "ready" actions.
+				jwp.on(
+					'ready',
+					function() {
+						wp.hooks.doAction( 'tmbi_video_jw_player_ready', jwp, rd_video );
+					}
+				);
+			}
+		});
+	},
+};
+
+/**
+ * Holds the methods for the video content linking functionality.
+ */
+var videoContentLinking = {
+	/**
+	 * Once video player is ready, add the additional JWP event hooks and set the link overlay.
+	 */
+	setUpVideoContentLinking: function( jwp, rd_video ) {
+		var playerId = rd_video.player_id;
+		videoContentLinking.addContentLinkingHooks( jwp, playerId );
+		videoContentLinking.setUpVideoLinkElement( playerId );
+	},
+	/**
+	 * Adds the additional JWP event hooks.
+	 *
+	 * @param {object} jwp      The JW API object.
+	 * @param {string} playerId The ID of the JW video instance.
+	 */
+	addContentLinkingHooks: function( jwp, playerId ) {
+		jwp.on(
+			'playlistItem',
+			function( event ) {
+				// Video has been loaded, begin querying the DAM.
+				videoContentLinking.checkVideoShouldLink( event.item.mediaid, playerId );
+				videoContentLinking.hideLink( playerId );
+			}
+		);
+		jwp.on(
+			'adRequested, adStarted, adTime',
+			function() {
+				// Ad is in progress, make sure the related content link is empty so that it will be hidden.
+				videoContentLinking.hideLink( playerId );
+			}
+		);
+		jwp.on(
+			'adSkipped, adCompleted, play, time',
+			function() {
+				// Video is in progress, allow the link to be shown.
+				videoContentLinking.maybeShowLink( playerId );
+			}
+		);
+	},
+	/**
+	 * Adds the content link overlay element to the video instance.
+	 */
+	setUpVideoLinkElement: function( playerId ) {
+		var linkElement = videoContentLinking.getLinkElement( playerId );
+		linkElement.prependTo( '#' + playerId + ' .jw-wrapper' );
+		linkElement.find( '.expand-icon' ).on( 'click', function() {
+			linkElement.find( 'a' ).toggle();
+		});
+		linkElement
+			.css( 'position', 'absolute' )
+			.css( 'z-index', '1' )
+			.css( 'top', '0' )
+			.css( 'right', '0' )
+			.css( 'background', 'rgba(250,250,250,0.8)' )
+			.css( 'border-radius', '3px' )
+			.css( 'line-height', '22px' )
+			.css( 'margin', '2px' );
+		linkElement.find( 'a' )
+			.css( 'color', '#005278' )
+			.css( 'font-size', '11px' )
+			.css( 'padding', '10px 3px 10px 12px' )
+			.css( 'text-decoration', 'underline' );
+		linkElement.find( '.expand-icon' )
+			.css( 'cursor', 'pointer' )
+			.css( 'font-size', '12px' )
+			.css( 'padding', '5px' )
+			.css( 'color', '#000' )
+			.css( 'font-weight', '700' );
+	},
+	/**
+	 * Query the video DAM to see if video has a content_id set, and check if that content is intended for this site (site slug should be in the tags).
+	 * If there is a content ID and it's intended for this site, the video content link will be added.
+	 *
+	 * @param {string} jwpId    The content ID returned from the DAM.
+	 * @param {string} playerId The ID of the JW video instance.
+	 */
+	checkVideoShouldLink: function( jwpId, playerId ) {
+		// Make sure the link is empty and hidden initially.
+		videoContentLinking.updateLink( playerId, '', '' );
+
+		var baseUrl = jwplayer_data.video_dam_url;
+		if ( ! baseUrl ) {
+			return;
+		}
+		var url = baseUrl + 'video/?jw_id=' + jwpId;
+		jQuery.getJSON( url ).then(
+			function( data ) {
+				var contentId     = data[0].acf.content_id;
+				var rmsId         = data[0].acf.rms_id;
+				var tags          = data[0].tags.map( function( tag ) { return tag.toLowerCase() } );
+				var siteSlug      = jwplayer_data.tmbi_site_slug;
+				var isForThisSite = tags.indexOf( siteSlug ) !== -1;
+				if ( ( ! contentId && ! rmsId ) || ! isForThisSite ) {
+					// No content ID and RMS ID, or the content is not meant for this site, so bail and keep the link hidden.
+					return;
+				}
+				videoContentLinking.getPostData( playerId, contentId, rmsId );
+			}
+		);
+	},
+	/**
+	 * Query the custom REST API to get the post type & permalink for the specified post(s): if there is an RMS ID use that, else use content ID.
+	 *
+	 * @param {string} playerId  The ID of the JW video instance.
+	 * @param {string} contentId The post ID which was returned from the DAM.
+	 * @param {string} rmsId     The RMS ID which was returned from the DAM.
+	 * @returns
+	 */
+	getPostData: function( playerId, contentId, rmsId ) {
+		var baseUrl = jwplayer_data.rest_api_url;
+		if ( ! baseUrl ) {
+			return;
+		}
+		var endpoint = rmsId ? 'rms' : 'post';
+		var id       = rmsId ? rmsId : contentId;
+		var url      = baseUrl + '/' + endpoint + '/' + id;
+
+		jQuery.getJSON( url ).then(
+			function( data ) {
+				var permalink = data['permalink'];
+				var linkText  = data['link_text'];
+				// Now that we have the relevant post data, update/show the content link.
+				videoContentLinking.updateLink(
+					playerId,
+					permalink,
+					linkText
+				);
+			}
+		);
+	},
+	/**
+	 * Sets the href and text values of the content link.
+	 *
+	 * @param {string} playerId  The ID of the JW player instance.
+	 * @param {string} permalink The URL of the content.
+	 * @param {string} textValue The text value for the content link.
+	 */
+	updateLink: function( playerId, permalink, textValue ) {
+		if ( permalink === window.location.href ) {
+			// We are already on the page the content should link to, so reset values to hide the link.
+			permalink = '';
+			textValue ='';
+		}
+
+		var linkElement = videoContentLinking.getLinkElement( playerId );
+		if ( permalink && textValue ) {
+			var linkAnchor  = linkElement.find( 'a' );
+			if ( linkAnchor.length === 0 ) {
+				linkElement.find( 'span.expand-icon' ).before( '<a href="' + permalink + '">' + textValue + '</a>' );
+			} else {
+				linkAnchor.attr( 'href', permalink );
+				linkAnchor.text( textValue );
+			}
+			videoContentLinking.setUpVideoLinkElement( playerId );
+		}
+
+		// Show or hide the link accordingly based on whether the text/link are now empty or not.
+		videoContentLinking.maybeShowLink( playerId );
+	},
+	/**
+	 * Get the content link wrapper jQuery element.
+	 *
+	 * @param {string} playerId The ID of the JW video instance.
+	 * @returns {object}
+	 */
+	getLinkElement: function( playerId ) {
+		return jQuery( 'div.video-content-link[data-player-id="' + playerId + '"]' );
+	},
+	/**
+	 * Show the video content link element if it has text and an href.
+	 *
+	 * @param {string} playerId The ID of the JW player instance.
+	 */
+	maybeShowLink: function( playerId ) {
+		var linkElement = videoContentLinking.getLinkElement( playerId );
+		var linkAnchor  = linkElement.find( 'a' );
+		if ( ! linkAnchor.text() || ! linkAnchor.attr( 'href' ) ) {
+			linkElement.hide();
+		} else {
+			linkElement.show();
+		}
+	},
+	/**
+	 * Hide the video link.
+	 *
+	 * @param {string} playerId The ID of the JW player instance.
+	 */
+	hideLink: function( playerId ) {
+		var linkElement = videoContentLinking.getLinkElement( playerId );
+		linkElement.hide();
+	}
+};
+
+/**
+ * Loads necessary components before JW initializes.
+ *
+ * @returns void
+ */
+function load_jw_player() {
+
+	if ( jw_loaded ) {
+		return;
+	}
+
+	if ( isVideoAdsComplianceReceived() ) {
+		videoAdsStatus = true;
+	}
+
+	if ( shouldWaitForAdServer() ) {
+		return;
+	}
+
+	if ( typeof jwplayer !== 'undefined' ) {
+		jw_loaded         = true;
+		window.jw_players = [];
+
+		init_jw_players();
+
+		wp.hooks.addAction(
+			'tmbi_video_jw_player_ready',
+			'tmbi/pup-video/jw-player',
+			videoContentLinking.setUpVideoContentLinking
+		);
+	} else {
+		setTimeout( () => {
+			load_jw_player();
+		}, 500 );
+	}
+}
+
+/**
+ * Checks if compliance is received for the video ads.
+ *
+ * @returns bool
+ */
+function isVideoAdsComplianceReceived() {
+	return wp.hooks.applyFilters( 'tccIsConsentGiven', false, 'tcc_targeting' );
+}
+
+/**
+ * Checks if the ad server code has loaded.
+ *
+ * @returns bool
+ */
+function shouldWaitForAdServer() {
+	if ( 'undefined' === typeof( ads_global_targeting ) && 0 < jw_ads_check_limit ) {
+		jw_ads_check_limit--;
+		setTimeout( ()=>{
+			load_jw_player();
+		}
+		, jw_ads_check_interval );
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Initialize JW players.
+ */
+function init_jw_players() {
+	jw_initialized = true;
+	jw_instance.initializePlayers();
+	wp.hooks.doAction( 'jw_player_initialized' );
+}
+
+// Hook to trigger on 'cmp_loaded' event.
+if ( 'undefined' !== typeof( wp ) ) {
+	wp.hooks.addAction( 'cmp_loaded', 'tmbi/video', load_jw_player );
+}
+
+// Required to load JW if cmp_loaded event is missed to trigger.
+document.addEventListener( 'DOMContentLoaded', function () {
+	load_jw_player();
+});
+
+// For Lazy loading instances, when cmp_loaded and load events are missed.
+if ( 'complete' === document.readyState || 'loaded' === document.readyState ) {
+	load_jw_player();
+}

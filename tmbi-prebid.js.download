@@ -1,0 +1,148 @@
+/**
+ * Prebid header bidder wrapper.
+ *
+ * Calls the Magnite Demand Manager requestBids function to get server side bids
+ * from SSPs.
+ *
+ * @constructor
+ */
+function PrebidBidder() {
+	var self = this;
+
+	/**
+	 * Map ad slot object to googletag.Slot object.
+	 *
+	 * @param {object} ad_slot
+	 * @return googletag.Slot
+	 */
+	function ad_slot_to_prebid_ad( ad_slot ) {
+		return ad_slot.gptSlot;
+	}
+
+	/**
+	 * Map ad slot object to Prebid bid responses.
+	 *
+	 * @param {object} ad_slot
+	 *
+	 * @returns {object[]}
+	 */
+	function ad_slot_to_bid_responses( ad_slot ) {
+		return pbjs.getBidResponsesForAdUnitCode( ad_slot.slotName ).bids;
+	}
+
+	/**
+	 * Flatten array.
+	 *
+	 * @param {array} arr
+	 *
+	 * @return {array}
+	 */
+	function flatten( arr ) {
+		return arr.reduce(
+			function( acc, val ) {
+				return acc.concat( val );
+			},
+			[]
+		);
+	}
+
+	/**
+	 * Get bids.
+	 *
+	 * @param {object[]} slots Ad slots to get bids for.
+	 * @returns {Promise}
+	 */
+	self.get_bids = function ( slots ) {
+		return new Promise(
+			function ( resolve ) {
+				// todo: same timeout should be enforced for all bidders by headerBidding function in ad stack.
+				var timeout = setTimeout(
+					function () {
+						resolve();
+					},
+					2500
+				);
+
+				var gpt_slots = slots.map( ad_slot_to_prebid_ad );
+				var bid_args  = {
+					callback: function() {
+						var bids     = flatten( slots.map( ad_slot_to_bid_responses ) );
+						var response = {
+							bidder: 'Prebid',
+							bids: bids,
+						};
+						resolve( response );
+						clearTimeout( timeout );
+					},
+					gptSlotObjects: gpt_slots,
+				};
+				if ( self.checkIfBidderAvailable() ) {
+					pbjs.rp.requestBids( bid_args );
+				} else {
+					self.updatePageLevelPrebidError();
+				}
+			}
+		);
+	};
+
+	/**
+	 * Set bids.
+	 * Demand Manager takes care of this, so this is a no-op.
+	 *
+	 * @returns {Promise}
+	 */
+	self.set_bids = function() {
+		return Promise.resolve();
+	};
+
+	/**
+	 * Checks if Prebid bidder is available.
+	 *
+	 * @returns bool
+	 */
+	self.checkIfBidderAvailable  = function() {
+		if ( 'undefined' !== typeof( pbjs ) && 'undefined' !== typeof( pbjs.rp ) && 'undefined' !== typeof( pbjs.rp.requestBids ) ) {
+			return true;
+		}
+
+		return false;
+	};
+
+	self.updatePageLevelPrebidError = function() {
+		if ( 'undefined' === typeof( googletag ) || 'undefined' === typeof( googletag.pubads ) ) {
+			return;
+		}
+
+		if ( 'undefined' === typeof( googletag.pubads().getTargeting ) || 'undefined' === typeof( googletag.pubads().setTargeting ) ) {
+			return;
+		}
+
+		var errorTargeting              = [];
+		var existingErrorTargetingArray = googletag.pubads().getTargeting( 'error' );
+
+		if ( ! Array.isArray( existingErrorTargetingArray ) ) {
+			existingErrorTargetingArray = [];
+		}
+
+		if ( 0 < existingErrorTargetingArray.length ) {
+			errorTargeting = existingErrorTargetingArray[0];
+			errorTargeting = errorTargeting.split( ',' );
+		}
+
+		if ( errorTargeting.includes( 'prebid' ) ) {
+			return;
+		}
+
+		errorTargeting.push( 'prebid' );
+		googletag.pubads().setTargeting( 'error', errorTargeting.toString() );
+	};
+}
+
+wp.hooks.addFilter(
+	'header_bidders',
+	'tmbi/prebid',
+	function ( bidders ) {
+		bidders.push( new PrebidBidder() );
+		return bidders;
+	}
+);

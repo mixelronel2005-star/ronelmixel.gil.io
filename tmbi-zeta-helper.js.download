@@ -1,0 +1,53 @@
+(function () {
+    const zetaDigitalData = window.digitalData || {};
+
+    if (!zetaDigitalData || Object.keys(zetaDigitalData).length === 0) {
+        return;
+    }
+
+    const pageData = {
+        url: zetaDigitalData.page?.pageURL ?? '',
+        id: zetaDigitalData.page?.content?.wpContentID ?? '',
+        resourceType: zetaDigitalData.page?.content?.contentType ?? '',
+        title: zetaDigitalData.page?.pageName ?? '',
+        tags: formatZetaData(zetaDigitalData.page?.content?.tags),
+        tmbibrand: zetaDigitalData.page?.sitename ?? '',
+        category: formatZetaData(zetaDigitalData.page?.content?.category),
+        author: zetaDigitalData.page?.content?.author ?? '',
+        authorrole: zetaDigitalData.page?.content?.authorRole ?? '',
+        contentcost: Number(zetaDigitalData.page?.content?.contentCost ?? 0),
+        affiliatedisclaimer: Number(zetaDigitalData.page?.content?.affiliateDisclaimer ?? 0)
+    };
+
+    document.addEventListener('DOMContentLoaded', initZetaHelper);
+
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+        initZetaHelper();
+    }
+
+    function initZetaHelper() {
+        bt('track', 'viewed', pageData, {
+            onComplete: function () {
+                console.log('Zeta event : Track Call Completed!:');
+            },
+            onSuccess: function () {
+                console.log('Zeta event : Track Call Succeeded!');
+            },
+            onFailure: function (error) {
+                console.warn('Zeta event : Track Call Failed!: ' + JSON.stringify(error));
+            }
+        });
+    }
+
+    function formatZetaData(value) {
+        if (!value || typeof value !== 'string') {
+            return [];
+        }
+
+        return value
+            .replace(/,\s+/g, ',') // Normalize consecutive spaces after commas
+            .split(',')
+            .map(v => v.trim()) // Remove leading/trailing spaces
+            .filter(Boolean); // Remove empty strings if accidental trailing commas exist
+    }
+})();

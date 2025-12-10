@@ -1,0 +1,457 @@
+let daiData = {
+	'content_type': ad_density_data.content_type,
+	'content_well_selector': ad_density_data.content_well_selector,
+	'vpHeight': window.innerHeight,
+	'existingAds': [],
+	'validPoints': [],
+	'invalidPoints': [],
+	'adSlotHeight': 0,
+	'targetDensity': 0,
+	'viewportDistance': 0,
+	'expectedAdCount': 0,
+	'adsInserted': 0,
+	'totalAdHeight': 0,
+	'adsError': '',
+};
+
+/**
+ * Set DAI params on page load.
+ * 
+ * @returns
+ */
+function daiSetParamsOnLoad() {
+	if ( tmbiDAIIsServiceBlocked() ) {
+		throw new Error( 'Ad service is blocked.' );
+	}
+	if ( 'undefined' === ad_density_data.content_type && 'undefined' === ad_density_data.content_well_selector ) {
+		throw new Error( 'Content type or content well selector is not defined.' );
+	}
+	let targetDensity  = 0;
+	let vpDistance     = 0;
+	let adSlotHeight   = 0;
+	let content_height = 0;
+
+	let content_selector  = '.' + ad_density_data.content_well_selector;
+	let content_element   = document.querySelector( content_selector );
+
+	if ( null === content_element || 'undefined' === content_element ) {
+		tmbiDAILog( "Error: Content height is zero." );
+		daiData['contentHeight'] = content_height;
+		return;
+	} else {
+		content_height = content_element.offsetHeight;
+		daiData['contentHeight'] = content_height;
+	}
+
+	try{
+		daiData['targetDensity'] = tmbiDAIGetTargetDensity();
+	} catch (error) {
+		tmbiDAILog( "Error: " + error.message );
+		daiData['targetDensity'] = targetDensity;
+		return;
+	}
+
+	try{
+		daiData['viewportDistance'] = tmbiDAIGetViewPortDistance();
+	} catch (error) {
+		tmbiDAILog( "Error: " + error.message );
+		daiData['viewportDistance'] = vpDistance;
+		return;
+	}
+
+	try{
+		daiData['adSlotHeight'] = tmbiDAIGetAdSlotHeight();
+	} catch (error) {
+		tmbiDAILog( "Error: " + error.message );
+		daiData['adSlotHeight'] = adSlotHeight;
+		return;
+	}
+
+	daiData['existingAds'] = tmbiDAIGetContentAd( content_selector );
+
+	// Set daiData in global scope accessible to other functions.
+	daiData['placementRules'] = {
+		'minSpacing': ( daiData.viewportDistance * daiData.vpHeight ),
+		'blacklist' : {
+			'afterEl' : {
+				'tags'   : [ 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL' ],
+				'classes': [ 'tmbi-no-ad', 'ad-container-wrapper', 'ap-pros', 'ap-card-wrap', 'single-card', 'newsletter-signup-content-widget' ],
+			},
+			'beforeEl': {
+				'tags'   : [ 'FIGCAPTION' ],
+				'classes': [ 'ap-cons', 'ap-card-wrap', 'credits-overlay', 'ad-container-wrapper' ],
+			},
+		},
+		'forceInsertClass': 'tmbi-insert-ad',
+	};
+}
+
+/**
+ * Get count of ads based on target density.
+ * 
+ * @returns {number} adCount
+ */
+function tmbiDAIGetAdCount() {
+	let adCount           = 0;
+	let currTotalAdHeight = 0;
+	let expTotalAdHeight  = 0;
+	let content_selector  = '.' + ad_density_data.content_well_selector;
+
+	if ( 0 === daiData.targetDensity ) {
+		return adCount;
+	}
+
+	if ( 0 === daiData.contentHeight || 'undefined' === daiData.contentHeight ) {
+		throw new Error( 'Content height is zero.' );
+	}
+
+	// Calculate expected total ad height based on target density.
+	expTotalAdHeight = ( daiData.targetDensity / 100 ) * daiData.contentHeight;
+
+	// Calculate current total ad height.
+	try {
+		currTotalAdHeight = tad_calculate_total_ads_height( content_selector );
+	} catch (error) {
+		tmbiDAILog( "Error: " + error.message );
+	}
+
+	// Calculate the number of ads to be inserted.
+	adCount = Math.ceil( ( expTotalAdHeight - currTotalAdHeight ) / daiData.adSlotHeight );
+
+	if ( adCount < 0 ) {
+		throw new Error( 'Ad density is already higher than target density.' );
+	}
+
+	return adCount;
+}
+
+/**
+ * Get valid insertion points for ads.
+ * @returns {Array} validPoints
+ */
+function getAdInsertionPoints( content_selector) {
+	let content_wrapper  = document.querySelector( content_selector );
+
+	if ( null === content_wrapper || 'undefined' === content_wrapper ) {
+		throw new Error( 'Content wrapper is not defined.' );
+	}
+	let currentOffset = 0;
+	let lastAdOffset  = 0;
+	let el            = '';
+	let elHeight      = 0;
+	let isValidPoint  = false;
+
+	for ( let currentIndex = 0; currentIndex < content_wrapper.children.length; currentIndex++ ) {
+		el           = content_wrapper.children[ currentIndex ];
+		elHeight     = el.offsetHeight;
+		isValidPoint = false;
+
+		if ( 'none' !== window.getComputedStyle( el ).display ) {
+			currentOffset += elHeight;
+
+			try {
+				isValidPoint = tmbiDAIisValidInsertionPoint( currentOffset, lastAdOffset, el, content_selector );
+
+				if ( true === isValidPoint ) {
+					daiData.validPoints.push({
+						element: el,
+						offset: currentOffset,
+					});
+
+					// Update the last ad offset to the current one.
+					currentOffset = currentOffset + daiData.adSlotHeight;
+					lastAdOffset = currentOffset;
+
+					if ( tmbiDAIIsDebugMode() ) {
+						el.style.backgroundColor = 'yellow';
+					}
+				}
+			} catch (error) {
+				if ( tmbiDAIIsDebugMode() ) {
+					daiData.invalidPoints.push({
+						element: el,
+						offset: currentOffset,
+						reason: error.message
+					});
+				}
+			}
+		}
+	}
+
+	if ( 0 === daiData.validPoints.length ) {
+		throw new Error( 'No valid insertion points found.' );
+	}
+
+	return daiData.validPoints;
+}
+
+/**
+ * Check if the current point is a valid insertion point.
+ * 
+ * @param {number} currentOffset
+ * @param {number} lastAdOffset
+ * @param {HTMLElement} childElement
+ * @param {string} content_selector
+ *
+ * @returns {boolean} isValid
+ */
+function tmbiDAIisValidInsertionPoint( currentOffset, lastAdOffset, childElement, content_selector ) {
+	let distanceFromLastAd = currentOffset - lastAdOffset;
+	let elTag              = childElement.tagName;
+	let elClassList        = childElement.classList;
+	let nextElement        = childElement.nextElementSibling;
+	let nextElementTag     = '';
+	let nextElementClasses = '';
+
+	if ( 'undefined' !== typeof nextElement && null !== nextElement ) {
+		nextElementTag     = nextElement.tagName;
+		nextElementClasses   = nextElement.classList;
+	}
+
+	// Check if the element has a class that forces ad insertion.
+	if ( elClassList.contains( daiData.placementRules.forceInsertClass ) ) {
+		return true;
+	}
+
+	// Check if it is empty tag.
+	if ( '' === childElement.innerHTML.trim() ) {
+		throw new Error( 'Cannot insert ad after empty tag.' + ' Distance = ' + distanceFromLastAd + 'px' );
+	}
+
+	// Check if the tag is blacklisted.
+	if ( daiData.placementRules.blacklist.afterEl.tags.includes( elTag ) ) {
+		throw new Error( 'Cannot insert ad after ' + elTag + ' tag.' + ' Distance = ' + distanceFromLastAd + 'px' );
+	}
+
+	// Check if the class is blacklisted.
+	elClassList.forEach( function ( elClassName ) {
+		if ( daiData.placementRules.blacklist.afterEl.classes.includes( elClassName ) ) {
+			throw new Error( 'Cannot insert ad after ' + elClassName + ' class.' + ' Distance = ' + distanceFromLastAd + 'px' );
+		}
+	});
+
+	// Identify if we can insert an ad before next element.
+	if ( '' !== nextElementTag && daiData.placementRules.blacklist.beforeEl.tags.includes( nextElementTag ) ) {
+		throw new Error( 'Cannot insert ad before ' + nextElementTag + ' tag.' + ' Distance = ' + distanceFromLastAd + 'px' );
+	}
+
+	// Identify if we can insert an ad before next element.
+	if ( '' !== nextElementClasses ) {
+		nextElementClasses.forEach( function ( nextElementClassName ) {
+			if ( daiData.placementRules.blacklist.beforeEl.classes.includes( nextElementClassName ) ) {
+				throw new Error( 'Cannot insert ad before ' + nextElementClassName + ' class.' + ' Distance = ' + distanceFromLastAd + 'px' );
+			}
+		});
+	}
+
+	// Recalculate distanceFromLastAd for Listicle template.
+	if ( 'listicle' === daiData.content_type && elClassList.contains( 'contentbarheader' ) ) {
+		let introElement = childElement.querySelector( '.intro' );
+		// If Ad is already inserted in intro.
+		if ( null !== introElement && 'undefined' !== introElement && daiData.validPoints.length > 0 ) {
+			let introHeight = introElement.offsetHeight;
+			distanceFromLastAd = distanceFromLastAd - introHeight;
+		}
+	}
+
+	// Ensure there's enough space since the last ad placement.
+	if ( distanceFromLastAd <= daiData.placementRules.minSpacing ) {
+		if ( 0 === distanceFromLastAd && 'project' === daiData.content_type && content_selector.includes( 'project-left-container' ) ) {
+			return distanceFromLastAd;
+		}
+		throw new Error( 'Not enough space since last ad placement. Distance = ' + distanceFromLastAd + 'px');
+	}
+
+	return true;
+}
+
+/**
+ * Insert DAI Ads at valid points.
+ * @param { Array } validPoints 
+ * @returns 
+ */
+function tmbiDAIInsertAds( validPoints ) {
+	if ( 0 === validPoints.length ) {
+		throw new Error( 'No valid insertion points found.' );
+	}
+
+	// Check if daiSettings.widget_config  is empty array/object.
+	if ( 0 === daiSettings.widget_config.length ) {
+		throw new Error( 'DAI Widget is not configured.' );
+	}
+	
+	let adCounter = 0;
+	let adWrapper = '';
+	let slotId    = '';
+
+	// Loop through the valid insertion points and insert ads
+	validPoints.forEach( function ( point ) {
+		adCounter++;
+		slotId = 'content_' + adCounter;
+		try{
+			adWrapper = tmbiDAIGetAdMarkup( slotId, daiSettings.widget_config, '' );
+		} catch (error) {
+			tmbiDAILog( "Error: " + error.message );
+			adWrapper = '';
+		}
+		
+		point.element.insertAdjacentHTML( 'afterend', adWrapper );
+	});
+}
+
+/**
+ * Validate insertion points against existing ads.
+ * @param {Array} validPoints
+ * @param {Array} existingAds
+ * @returns {Array} validatedPoints
+ */
+function tmbiDAIValidateInsertionPoints( validPoints, existingAds ) {
+	if ( 0 === validPoints.length || 0 === existingAds.length ) {
+		return validPoints;
+	}
+
+	existingAds.forEach( function ( ad ) {
+		let adOffset = ad.offsetTop;
+
+		validPoints.forEach( function ( point ) {
+			let currentOffset = ( point.element.offsetTop + point.element.offsetHeight );
+
+			// Calculate the distance from the existing ad.
+			let distanceFromExistingAd = Math.abs( currentOffset - adOffset );
+
+			// Check if the current point is at least minimum distance from the existing ad.
+			if ( distanceFromExistingAd < daiData.placementRules.minSpacing ) {
+				let index = validPoints.indexOf( point );
+				if ( index > -1 ) {
+					validPoints.splice( index, 1 );
+				}
+
+				daiData.invalidPoints.push({
+					element: point.element,
+					offset: currentOffset,
+					reason: `Invalid insertion point due to proximity to existing ad. Distance = ${distanceFromExistingAd}px`
+				});
+
+				if ( tmbiDAIIsDebugMode() ) {
+					point.element.style.backgroundColor = 'lightcoral';
+				}
+			}
+		});
+	});
+
+	if ( 0 === validPoints.length ) {
+		throw new Error( 'No valid insertion points found.' );
+	}
+
+	return validPoints;
+}
+
+// Wait for the DOM to be ready.
+document.addEventListener( 'DOMContentLoaded', function () {	
+	daiSetParamsOnLoad();
+
+	daiData['InitialAdDensity'] = wp.hooks.applyFilters( 'measured_ad_density', '' );
+
+	wp.hooks.addFilter( 'tmbi_dai_target_density', 'tmbi_ad_density', function ( targetDensity ) {
+		targetDensity = daiData.targetDensity;
+
+		return targetDensity;
+	} );
+
+	if ( 0 === daiSettings.widget_config.length ) {
+		tmbiDAILog( 'Error: DAI Widget is not configured.' );
+		return;
+	}
+
+	if ( 0 === daiData.targetDensity ) {
+		daiData['FinalAdDensity'] = daiData['InitialAdDensity'];
+		tmbiDAILog( 'Target density is zero, no ads will be inserted.' );
+
+		return;
+	}
+
+	if ( 0 === daiData.viewportDistance ) {
+		daiData['FinalAdDensity'] = daiData['InitialAdDensity'];
+		tmbiDAILog( 'Viewport distance is zero, cannot perform Ad insertion dynamically.' );
+
+		return;
+	}
+
+	let content_selectors = {};
+	let intro_wrapper = null;
+	content_selectors['content_selector'] = '.' + ad_density_data.content_well_selector;
+
+	if ( 'listicle' === daiData.content_type ) {
+		content_selectors['intro_selector'] = content_selectors['content_selector'] + ' .intro';
+		intro_wrapper = document.querySelector( content_selectors['intro_selector'] );
+	}
+
+	if ( 'project' === daiData.content_type ) {
+		content_selectors['intro_selector'] = content_selectors['content_selector'] + ' .intro-container';
+		content_selectors['content_selector'] = content_selectors['content_selector'] + ' .project-left-container';
+		intro_wrapper = document.querySelector( content_selectors['intro_selector'] );
+	}
+
+	if ( null !== intro_wrapper && 'undefined' !== intro_wrapper ) {
+		try {
+			daiData.validPoints = getAdInsertionPoints( content_selectors['intro_selector'] );
+		} catch ( error ) {
+			tmbiDAILog( "Error: " + error.message );
+		}
+	}
+
+	try {
+		daiData.validPoints = getAdInsertionPoints( content_selectors['content_selector'] );
+	} catch ( error ) {
+		tmbiDAILog( "Error: " + error.message );
+		return;
+	}
+
+	// Validate if insertion points are at minimum distance from non-dai ads.
+	if ( 0 < daiData.existingAds.length && 0 < daiData.validPoints.length ) {
+		try {
+			daiData.validPoints = tmbiDAIValidateInsertionPoints( daiData.validPoints, daiData.existingAds );
+		} catch ( error ) {
+			tmbiDAILog( "Error: " + error.message );
+			return;
+		}
+	}
+
+	try{
+		daiData['expectedAdCount'] = tmbiDAIGetAdCount()
+	} catch ( error ) {
+		tmbiDAILog( "Error: " + error.message );
+		return;
+	}
+
+	if ( daiData.expectedAdCount < daiData.validPoints.length ) {
+		daiData.validPoints = daiData.validPoints.slice( 0, daiData.expectedAdCount );
+	}
+
+	if ( daiData.expectedAdCount > daiData.validPoints.length ) {
+		tmbiDAILog( `Warning: Target density won't be achieved as we don't have required number of valid insertion points in content well. Target Density: ${daiData.targetDensity}, Expected Ad Count: ${daiData.expectedAdCount} and Available insertion points: ${daiData.validPoints.length}` );
+	}
+
+	// Insert ads at valid points.
+	if ( 0 < daiData.validPoints.length ) {
+		try {
+			tmbiDAIInsertAds( daiData.validPoints );
+		} catch ( error ) {
+			tmbiDAILog( "Error: " + error.message );
+			return;
+		}
+	}
+
+	daiData['FinalAdDensity']  = wp.hooks.applyFilters( 'measured_ad_density', '' );
+	daiData['adsInserted']     = daiData.validPoints.length;
+	daiData['totalAdHeight']   = tad_calculate_total_ads_height( '.' + ad_density_data.content_well_selector );
+
+	// Log an error if target density is not met.
+	if ( daiData.FinalAdDensity < daiData.targetDensity ) {
+		tmbiDAILog( `Error: Target density was not met.` );
+	}
+
+	// Log the final ad density.
+	tmbiDAILog( 'Final ad density: ' + daiData['FinalAdDensity'] );
+	tmbiDAILog( daiData );
+});

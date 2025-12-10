@@ -1,0 +1,153 @@
+/**
+ * Setting GA Global Data and Initiating GA config here.
+ *
+ */
+function tdaEventLevelCommonData( digitalData ) {
+	var eventLevelData = {}
+
+	if ( undefined !== digitalData.click ) {
+		if ( undefined !== digitalData.click.module ) {
+			eventLevelData[ 'cd_content_name_click' ] = digitalData.click.name
+		}
+
+		if ( undefined !== digitalData.click.module ) {
+			eventLevelData[ 'cd_content_module' ] = digitalData.click.module;
+		}
+
+		if ( undefined !== digitalData.click.position ) {
+			eventLevelData[ 'cd_content_position_click' ] = digitalData.click.position;
+		}
+	}
+
+	return eventLevelData;
+}
+
+/**
+ * Filter: To create event level payload
+ *
+ */
+wp.hooks.addFilter( 'tmbi_ga_event_payload_filter', 'tmbi-data-analytics', function( filteredData, digitalData ) {
+	var payload = tdaEventLevelCommonData( digitalData );
+
+	filteredData.payload = payload;
+	return filteredData;
+} );
+
+/**
+ * Build custom event data payload from digitalData
+ */
+function tmbBuildCustomEventData( digitalData ) {
+	var payload     = {};
+
+	if ( 'undefined' === typeof digitalData ) {
+		return payload;
+	}
+
+	payload['cd_search_pilot_test'] = digitalData.searchpilot || ''; // cd 56
+	payload['cd_int_campaign']      = digitalData.int_campaign || '';
+	payload['cd_int_content']       = digitalData.int_content || '';
+	payload['cd_int_keycode']       = digitalData.int_keycode || '';
+	payload['cd_int_medium']        = digitalData.int_medium || '';
+	payload['cd_int_placement']     = digitalData.int_placement || '';
+	payload['cd_int_source']        = digitalData.int_source || '';
+	payload['cd_int_term']          = digitalData.int_term || '';
+
+	payload['cd_utm_audience']      = digitalData.utmAudience || '';
+	payload['cd_utm_ecmp']          = digitalData.utmEcmp || '';
+	payload['cd_utm_int']           = digitalData.utmInt || '';
+	payload['cd_utm_keycode']       = digitalData.utm_keycode || '';
+	payload['cd_utm_placement']     = digitalData.utm_placement || '';
+	payload['cd_utm_content']       = digitalData.utm_content || '';
+	payload['cd_utm_medium']        = digitalData.utm_medium || '';
+	payload['cd_utm_source']        = digitalData.utm_source || '';
+	payload['cd_utm_term']          = digitalData.utm_term || '';
+
+	if ( undefined !== digitalData.page ) {
+		payload['cd_base_domain']        = digitalData.page.baseDomain || '';
+		payload['cd_content_page_name']  = digitalData.page.pageName || "";
+		payload['cd_last_modified_date'] = digitalData.page.content && digitalData.page.content.modifiedDate || '';
+		payload['cd_page_name']          = digitalData.page.pageName || '';
+		payload['cd_page_url']           = digitalData.page.pageURL || '';
+		payload['cd_page_url_no_query']  = digitalData.page.pageURLNoQuery || '';
+		payload['cd_previous_page']      = digitalData.page.previousPage || '';
+		payload['cd_page_referrer']      = digitalData.page.previousPage || '';
+		payload['cd_site_sub_section_1'] = digitalData.page.subCategory || '';
+		payload['cd_site_sub_section_2'] = digitalData.page.subsubCategory || '';
+		payload['cd_video_category']     = digitalData.page.videoCategory || '';
+
+		if ( undefined !== digitalData.page.content ) {
+			payload['cd_published_date']         = digitalData.page.content.publishedDate || '';
+			payload['cd_tag']                    = digitalData.page.content.tags || '';
+			payload['cd_tag_id']                 = digitalData.page.content.tagIds || '';
+			payload['cd_affiliate_disclaimer']   = digitalData.page.content.affiliateDisclaimer || "0";
+			payload['cd_author_name']            = digitalData.page.content.author || '';
+			payload['cd_content_id']             = digitalData.page.content.contentID || '';
+			payload['cd_content_type']           = (digitalData.page.content.contentType && digitalData.page.content.contentType.toLowerCase()) || '';
+			payload['cd_image_credits']         = '';
+			payload['cd_image_licensor_name']   = '';
+
+			if ( undefined !== digitalData.page.content.image ) {
+				if ( undefined !== digitalData.page.content.image.credits ) {
+					payload['cd_image_credits'] = digitalData.page.content.image.credits || '';
+				}
+				if ( undefined !== digitalData.page.content.image.licensorName ) {
+					payload['cd_image_licensor_name'] = digitalData.page.content.image.licensorName || '';
+				}
+			}
+
+			if (
+				digitalData.page.content.contentType &&
+				digitalData.page.content.contentType.toLowerCase().includes( 'recipe' )
+			) {
+				payload['cd_migrated_from_article'] = digitalData.page.content.migratedFromArticle || 'No';
+				payload['cd_rms_id']                = digitalData.page.content.rmsID || '';
+				payload['cd_recipe_body']           = digitalData.page.content.recipeBody || '0';
+			}
+
+			if ( undefined !== digitalData.page.content.medicallyReviewed ) {
+				payload['cd_medically_reviewed'] = digitalData.page.content.medicallyReviewed || '';
+			}
+
+			if ( undefined !== digitalData.page.content.contentName ) {
+				payload['cd_content_name'] = digitalData.page.content.contentName.toLowerCase() || '';
+			}
+		}
+
+		if ( undefined !== digitalData.page.search ) {
+			payload['cd_internal_search_number'] = digitalData.page.search.internalSearchResults || "";
+			payload['cd_internal_search_term' ]  = digitalData.page.search.internalSearchTerm || "";
+			payload['cd_content_name']           = (digitalData.page.search.contentName && digitalData.page.search.contentName.toLowerCase()) || '';
+			payload['cd_content_type']           = (digitalData.page.search.contentType && digitalData.page.search.contentType.toLowerCase()) || '';
+		}
+
+		if ( undefined !== digitalData.page.category ) {
+			payload['cd_page_type'] = digitalData.page.category.pageType || '';
+		}
+	}
+
+	if ( undefined !== digitalData.newsletter ) {
+		payload['cd_email_blast_id']  = digitalData.newsletter.ebid || '';
+		payload['cd_email_campaign']  = digitalData.newsletter.cmp || '';
+		payload['cd_email_hashed_id'] = digitalData.newsletter.ehid || '';
+	}
+	if ( undefined !== digitalData.click ) {
+		payload['cd_content_name_click']     = digitalData.click.name || "";
+		payload['cd_content_module']         = digitalData.click.module || "";
+		payload['cd_content_position_click'] = digitalData.click.position || "";
+	}
+
+	if ( undefined !== digitalData.user ) {
+		payload['cd_dfp_id'] = digitalData.user.sessionGUID || '';
+
+		if ( undefined !== digitalData.user.profile ) {
+			payload['cd_user_id'] = digitalData.user.profile.profileInfo.profileID || '';
+			if ( 'Taste of Home' === digitalData.page.sitename ) {
+				payload['cd_log_in_status'] = digitalData.user.profile.profileInfo.profileStatus || '';
+			}
+		}
+	}
+
+	payload = wp.hooks.applyFilters( 'tmbi_ga_custom_event_data_payload_filter', payload, digitalData );
+
+	return payload;
+}

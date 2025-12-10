@@ -1,0 +1,137 @@
+var tmbiVideoLightbox = {
+    isOpened: false,
+}
+
+/**
+ * Function to open the video lightbox.
+ */
+function tmbiVideoLightboxOpen() {
+    var video_ele = jQuery( 'body' ).find( '.jwplayer' );
+
+    if ( true === jw_initialized ) {
+        jQuery( '.bumblebee-video-lightbox' ).show();
+        jQuery( '.bumblebee-video-lightbox' ).css( 'display', 'flex' );
+
+        video_ele.css( 'z-index', '100000' );
+
+        video_ele.replaceWith( '<span class="tmbi-video-placeholder"></span>' );
+
+        jQuery( '.lightbox-video-container' ).append( video_ele );
+
+        // Play the video when the lightbox is opened.
+        var playerInstance = jwplayer( video_ele.attr( 'id' ) );
+
+        if ( playerInstance ) {
+            playerInstance.play();
+        }
+    } else {
+        // Scroll to the video in content.
+        jQuery( 'html, body' ).animate({
+            scrollTop: jQuery( 'body' ).find( '.jwplayer' ).offset().top + 200
+        }, 100);
+    }
+
+    tmbiVideoLightbox.isOpened = true;
+    wp.hooks.doAction( 'tmbi_video_lightbox_opened' );
+}
+
+/**
+ * Open the lightbox on page load if the query param watchnow is set.
+ */
+wp.hooks.addAction( 'jw_player_initialized', 'tmbi-video-lightbox', function () {
+    // If query param watchnow is set then open the lightbox on page load.
+    const urlParams = new URLSearchParams( window.location.search );
+    if ( urlParams.has( 'watchnow' ) ) {
+        tmbiVideoLightboxOpen();
+    }
+});
+
+/**
+ * Document Ready function to handle the click events for opening and closing the lightbox.
+ * Uses jQuery.
+ */
+jQuery( document ).ready(function ($) {
+
+    // Open the lightbox when a video thumbnail is clicked.
+    $( '.tmbi-video-lightbox-trigger' ).on( 'click', function (e) {
+        e.preventDefault();
+        tmbiVideoLightboxOpen();
+    });
+
+    // Close the lightbox when the close button is clicked.
+    $( '.bumblebee-video-lightbox .tmbi-video-lightbox-close' ).on( 'click', function (e) {
+        e.preventDefault();
+        var light_box_video = $( '.lightbox-video-container' ).find( '.jwplayer' );
+        light_box_video.css( 'z-index', 'auto' );
+
+        $( '.tmbi-video-placeholder' ).replaceWith( light_box_video );
+        $( '.bumblebee-video-lightbox' ).hide();
+
+        // Play the video when the lightbox is opened.
+        var playerInstance = jwplayer( light_box_video.attr( 'id' ) );
+
+        if ( playerInstance ) {
+            playerInstance.pause();
+        }
+        tmbiVideoLightbox.isOpened = false;
+        wp.hooks.doAction( 'tmbi_video_lightbox_closed' );
+    });
+});
+
+/********** Video Lightbox Event Handling **********/
+
+/**
+ * Function to pause the Connatix Player video when
+ *  - Connatix Player is viewable.
+ *  - Video Lightbox is opened.
+ */
+function tmbiVideoLightboxPauseConnatixPlayer() {
+    if ( 'undefined' === typeof connatixPlayerAPI || null === connatixPlayerAPI ) {
+        return;
+    }
+
+    if ( 'undefined' === typeof tmbiVideoLightbox || null === tmbiVideoLightbox ) {
+        return;
+    }
+
+    if ( tmbiVideoLightbox.isOpened ) {
+        connatixPlayerAPI.pause();
+        return;
+    }
+}
+wp.hooks.addAction( 'tmbi_connatix_is_loaded', 'tmbi-video-lightbox', tmbiVideoLightboxPauseConnatixPlayer );
+wp.hooks.addAction( 'tmbi_video_lightbox_opened', 'tmbi-video-lightbox', tmbiVideoLightboxPauseConnatixPlayer );
+
+/**
+ * Function to play the Connatix Player video when Video Lightbox is opened/closed.
+ */
+function tmbiVideoLightboxPlayConnatixPlayer() {
+    if ( 'undefined' === typeof connatixPlayerAPI || null === connatixPlayerAPI ) {
+        return;
+    }
+
+    if ( 'undefined' === typeof tmbiVideoLightbox || null === tmbiVideoLightbox ) {
+        return;
+    }
+
+    if ( ! tmbiVideoLightbox.isOpened ) {
+        connatixPlayerAPI.play();
+        return;
+    }
+}
+wp.hooks.addAction( 'tmbi_video_lightbox_closed', 'tmbi-video-lightbox', tmbiVideoLightboxPlayConnatixPlayer );
+
+/**
+ * Checks if the Video Lightbox is opened and returns false to prevent ad refresh.
+ *
+ * @param {boolean} isEnabled - The current state of ad refresh.
+ * @returns {boolean} - Returns false if Video Lightbox module is opened, otherwise returns the original.
+ */
+function tmbiVideoLightboxAdStackToggleRefresh( isEnabled ) {
+    if ( 'undefined' === typeof tmbiVideoLightbox || null === tmbiVideoLightbox || !tmbiVideoLightbox.isOpened ) {
+        return isEnabled;
+    }
+
+    return false;
+}
+wp.hooks.addFilter( 'ad_stack_toggle_refresh', 'tmbi-video-lightbox', tmbiVideoLightboxAdStackToggleRefresh );

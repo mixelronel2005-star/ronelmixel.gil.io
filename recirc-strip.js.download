@@ -1,0 +1,123 @@
+document.addEventListener('DOMContentLoaded', function () {
+	const recircDiv = document.getElementById( "recirc-strip" );
+	if ( null === recircDiv ) {
+		return;
+	}
+	const slidesContainer = document.querySelector( '.tmbi-recirculation-strip-list' );
+	const itemWidth = slidesContainer.querySelector( '.tmbi-recirculation-strip-items-wrapper .item' ).getBoundingClientRect().width;
+	const slideWidth = parseInt( itemWidth );
+	const prevButton = document.querySelector( '.nav-btn.prev-slide' );
+	const nextButton = document.querySelector( '.nav-btn.next-slide' );
+
+	nextButton.addEventListener( 'click', () => {
+		scrollSlides( 'next' );
+	} );
+
+	prevButton.addEventListener( 'click', () => {
+		scrollSlides( 'prev' );
+	} );
+
+	function scrollSlides ( direction ) {
+		const scrollAmount = direction === 'next' ? slideWidth : -slideWidth;
+		slidesContainer.scrollBy( {
+			left: scrollAmount,
+			behavior: 'smooth'
+		} );
+		setTimeout( checkButtonState, 300 );
+	}
+
+	function checkButtonState () {
+		const maxScrollLeft = slidesContainer.scrollWidth - slidesContainer.clientWidth;
+		if ( slidesContainer.scrollLeft >= maxScrollLeft ) {
+			nextButton.disabled = true;
+		} else {
+			nextButton.disabled = false;
+		}
+		if ( slidesContainer.scrollLeft <= 0 ) {
+			prevButton.disabled = true;
+		} else {
+			prevButton.disabled = false;
+		}
+	}
+
+	// Call the function initially to set the initial state of buttons
+	checkButtonState();
+} );
+
+/**
+ * Method to check if the viewport is desktop or not
+ * 
+ * @returns {boolean}
+ */
+function tmbiRecircIsDesktopViewport () {
+	return document.documentElement.clientWidth > 1024;
+}
+
+/**
+ * Add remove class on scroll
+ */
+function tmbiRecircAddRemoveClassOnScroll( isScrollingDown, scrollDownClass, scrollUpClass ) {
+	const recircDiv = document.getElementById( "recirc-strip" );
+	if ( null === recircDiv ) {
+		return;
+	}
+
+	var recircStrip = document.querySelector( '.recirc-strip' );
+	var stickyClass = 'tmbi-rs-sticky';
+
+	if ( isScrollingDown ) {
+		if ( recircStrip.classList.contains( scrollDownClass ) ) {
+			recircStrip.classList.add( stickyClass );
+		} else if ( recircStrip.classList.contains( scrollUpClass ) ) {
+			recircStrip.classList.remove( stickyClass );
+		}
+	} else {
+		if ( recircStrip.classList.contains( scrollDownClass ) ) {
+			recircStrip.classList.remove( stickyClass );
+		} else if ( recircStrip.classList.contains( scrollUpClass ) ) {
+			recircStrip.classList.add( stickyClass );
+		}
+	}
+}
+
+/**
+ * Method to update the sticky class on recirc strip
+ * 
+ * @param {boolean} isScrollingDown 
+ * 
+ * @returns {void}
+ */
+function tmbiRecircUpdateStickyClass ( isScrollingDown ) {
+	var mobileDownClass = 'tmbi-recirc-strip-sticky-mobile-down';
+	var mobileUpClass = 'tmbi-recirc-strip-sticky-mobile-up';
+	var desktopDownClass = 'tmbi-recirc-strip-sticky-desktop-down';
+	var desktopUpClass = 'tmbi-recirc-strip-sticky-desktop-up';
+
+	var isDesktop = tmbiRecircIsDesktopViewport();
+
+	if ( isDesktop ) {
+		tmbiRecircAddRemoveClassOnScroll( isScrollingDown, desktopDownClass, desktopUpClass );
+	} else {
+		tmbiRecircAddRemoveClassOnScroll( isScrollingDown, mobileDownClass, mobileUpClass );
+	}
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+	const recircDiv = document.getElementById( "recirc-strip" );
+	if ( null === recircDiv ) {
+		return;
+	}
+
+	let lastScrollTop = 0;
+
+	window.addEventListener( 'scroll', function () {
+		var scrollTop = document.documentElement.scrollTop;
+		var isScrollingDown = scrollTop > lastScrollTop;
+
+		tmbiRecircUpdateStickyClass( isScrollingDown );
+
+		lastScrollTop = scrollTop;
+	} );
+} );
+
+

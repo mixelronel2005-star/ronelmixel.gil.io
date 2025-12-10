@@ -1,0 +1,1168 @@
+/**
+ *  global tmbi_ad_data ads_global_targeting queryUtils
+ *  */
+
+/*eslint no-console: "error"*/
+'use strict';
+
+/**
+ * Holds the Ad Stack methods.
+ */
+ var Ad_Stack = {
+	sponsoredAdUnitIDs: [
+		'video-lightbox-sponsor',
+		'out-of-page'
+	],
+	blockAdLabeling: [
+		'video-lightbox-sponsor',
+		'out-of-page',
+		'cm-ribbon'
+	],
+	listOfSlots: {},
+	counterValueRefresh: {},
+	preventRefreshOptionsSet: false,
+	preventRefreshList: [],
+	preventRefreshAllSlotsList: [],
+	preventingAllSlotRefresh: false,
+	activeTimeouts: [],
+	oopElemId: null,
+	adRenderingCalled: false,
+	ads_initialized_without_lazy_loading: [],
+	ads_slot_created_without_lazy_loading: [],
+	ads_without_lazy_loading: [],
+	ads_excluded_lazy_loading_enabled_header_bidding: [],
+	lazy_loaded_ads: [],
+	bundledHeaderBiddingCalled: false,
+
+	/**
+	 * Get the current browser width.
+	 *
+	 * @returns string
+	 */
+	getCurrentBreakPoint: function() {
+		var breakpoints      = typeof tmbi_ad_data !== 'undefined' && tmbi_ad_data['breakpoint'],
+			breakpoint_array = [], // This should hold all the breakpoint values
+			viewport_width   = Math.max( document.documentElement.clientWidth, window.innerWidth || 0 );
+		for ( var item in breakpoints ) {
+			if ( breakpoints.hasOwnProperty( item ) ) {
+				breakpoint_array.push([ item, breakpoints[ item ] ] );
+			}
+		}
+		breakpoint_array.push( [ 'current_breakpoint', viewport_width ] );// adding our viewport to the array
+		//sort the array based on width
+		breakpoint_array.sort( function ( a, b ) {
+			return a[1] - b[1];
+		} );
+		var device_type = [];
+		breakpoint_array.forEach( function ( value, index ) {
+			if ( value[0] === 'current_breakpoint' ) {
+				device_type = breakpoint_array[ index - 1 ];
+			}
+		});
+		return device_type[0];
+	},
+	/**
+	 * Get the current device type.
+	 *
+	 * @returns string
+	 */
+	getDevicePath: function() {
+		var device = Ad_Stack.getCurrentBreakPoint();
+		return window.ads_global_targeting['platform'] !== 'test' ? (device === 'mobile' ? 'mobile' : 'desktop') : window.ads_global_targeting['platform'];
+	},
+	/**
+	 *  Sets an ad to be refreshed after a timeout.
+	 *
+	 * @param {int} refreshTimer Setting for the time between refreshes.
+	 * @param {int} refreshCount Setting for the number of times an ad can be refreshed.
+	 * @param {object} slot      The GPT slot object.
+	 * @param {string} slotId    The slot ID.
+	 */
+	refreshAtInterval: function ( refreshTimer, refreshCount, slot, slotId ) {
+		if ( ! slot && refreshCount ) {
+			setTimeout( function () {
+				// When there is no slot. Refresh counter applies for all the slots in the view.
+				googletag.pubads().refresh( null, { changeCorrelator: false } );
+				console.log( '(In View Status : False) Refresh slot Counter', refreshCount );
+				refreshCount--;
+				Ad_Stack.refreshAtInterval( refreshTimer, refreshCount, null, null );
+			}, 1000 * refreshTimer ); //Call the refreshAtInterval until refresh counter is 0
+		} else if ( slot && slot.length && slot[0].refreshCount && refreshCount ) { // refresh in view.
+			// Each slot has a refresh counter set to it. Using getAdUnitPath to know which slot it.
+			var tempSlot = slot[0],
+				slotDOMElem = document.getElementById( slotId ); // get the id for element.
+			// register the inview event for loaded ads so that timer triggers when the slots come into view.
+			if ( ! Ad_Stack.listOfSlots[ slotId ] ) {
+				var RefreshViewCallback = function ( entries, observer ) {
+					entries.forEach( function ( entry ) {
+						var targetElem = entry.target.getAttribute( 'id' ); // get the id for element.
+						var slotInView = Ad_Stack.listOfSlots[ targetElem ]; // get the slot data from cached variable.
+
+						// call the refresh timer when element comes in view.
+						if ( entry.isIntersecting && slotInView && slotInView[0].refreshCount ) {
+							Ad_Stack.refreshAtInterval( refreshTimer, slotInView[0].refreshCount, slotInView, slotInView[0].getSlotElementId() );
+
+							// make sure to unregister the inview event when reached the counter limit.
+							if ( ! slotInView[0].refreshCount ) {
+								observer.unobserve( entry.target );
+							}
+						} else if ( window.timerTrackInview[ targetElem ] ) { // not in view clear the timer.
+							clearTimeout( window.timerTrackInview[ targetElem ] );
+							window.timerTrackInview[ targetElem ] = undefined;
+						}
+					} );
+				};
+
+				var threshold = Ad_Stack.getThresholdValue( slotId );
+				console.log( 'Threshold value for ID: ', slotId, ' => ', threshold );
+
+				// create an Intersection Observer.
+				var observer = new IntersectionObserver( RefreshViewCallback, {
+					root: null,
+					rootMargin: '10px',
+					threshold: Ad_Stack.oopElemId === slotId ? 0.5 : threshold
+				} );
+
+				// observe the element.
+				observer.observe( slotDOMElem );
+			}
+			Ad_Stack.listOfSlots[ slotId ] = slot;
+
+			// make sure timer with the slot is not present and counter is not reached the limit.
+			if ( ! window.timerTrackInview[ slotId ] && tempSlot.refreshCount && ! Ad_Stack.preventingAllSlotRefresh ) {
+				Ad_Stack.counterValueRefresh[ slotId ] = Date.now();
+				window.timerTrackInview[ slotId ]      = setTimeout(
+					Ad_Stack.setForRefresh,
+					1000 * refreshTimer,
+					slotId,
+					slot,
+					Ad_Stack.counterValueRefresh,
+					refreshTimer
+				);
+				if ( Ad_Stack.preventRefreshOptionsSet ) {
+					// After setting timeout add the ID to activeTimeouts array
+					Ad_Stack.activeTimeouts.push( window.timerTrackInview[ slotId ] );
+				}
+			}
+		}
+	},
+	/**
+	 * Update ad refresh-related counts and set it to be refreshed (via header bidding).
+	 *
+	 * @param {string} slotId           The slot ID.
+	 * @param {object} slot             The GPT slot object.
+	 * @param {int} counterValueRefresh The time of when the timeout was originally set.
+	 */
+	setForRefresh: function( slotId, slot, counterValueRefresh, refreshTimer ) {
+		var toggleRefresh = wp.hooks.applyFilters( 'ad_stack_toggle_refresh', true );
+
+		if ( ! toggleRefresh ) {
+			console.log(  'Ad Stack', 'Prevent refreshing the Ad : ', slotId );
+
+			window.clearTimeout( timerTrackInview[ slotId ] );
+			window.timerTrackInview[ slotId ] = setTimeout(
+				Ad_Stack.setForRefresh,
+				1000 * refreshTimer,
+				slotId,
+				slot,
+				counterValueRefresh,
+				refreshTimer
+			);
+			return;
+		}
+
+		if ( 'undefined' !== typeof( wp ) ) {
+			wp.hooks.doAction( 'ad_stack_pre_set_refresh', slot[0] );
+		}
+
+		var tempSlot = slot[0];
+		if ( window.timerTrackInview[ slotId ] && tempSlot.refreshCount && ! Ad_Stack.preventingAllSlotRefresh ) {
+			console.log( '(Slot in View): Refresh slot Counter', tempSlot.getAdUnitPath(), tempSlot.refreshCount );
+			console.log( '(Slot in View) Refresh Timer Took : ', ( Date.now() - counterValueRefresh[ slotId ] ) / 1000, ' sec' );
+			tempSlot.fetchCount++;
+			tempSlot.setTargeting( 'rfetch', tempSlot.fetchCount );
+			Ad_Stack.headerBidding( slot[0] ); // Call header bidding for ad refresh.
+			tempSlot.refreshCount--;
+		}
+		if ( Ad_Stack.preventRefreshOptionsSet ) {
+			// Remove timeout ID from activeTimeouts array
+			var index = Ad_Stack.activeTimeouts.indexOf( window.timerTrackInview[ slotId ] );
+			if ( index !== -1 ) {
+				Ad_Stack.activeTimeouts.splice( index, 1 );
+			}
+		}
+		window.clearTimeout( timerTrackInview[ slotId ] );
+		timerTrackInview[ slotId ] = undefined;
+	},
+	/**
+	 * Holds the "global" refresh setting values and adds event listeners.
+	 */
+	refreshTimeCallback: function() {
+		var devicePath = Ad_Stack.getDevicePath();
+
+		//This is for the ad refresh for page site specific.
+		var refreshTimer          = +(tmbi_ad_data.options[ 'dfp_refresh_ad_timer_' + devicePath ]) || 31;
+		var refreshCount          = +(tmbi_ad_data.options[ 'dfp_refresh_ad_count_' + devicePath ]) || 4;
+		var adPauseStatus         = tmbi_ad_data.options[ 'dfp_refresh_ad_pause_status_' + devicePath ];
+		var refreshAdStatus       = tmbi_ad_data.options[ 'dfp_refresh_ad_status_' + devicePath ];
+		var refreshAdInviewStatus = tmbi_ad_data.options[ 'dfp_refresh_ad_inview_status_' + devicePath ];
+		var blockRefresh          = tmbi_ad_data['block_refresh'];
+
+		// make sure if we have no refresh enabled in Ad blocker there should not be any refresh on page.
+		if ( adPauseStatus && blockRefresh ) {
+			googletag.pubads().setTargeting( 'refresh', 'off' );
+		} else if ( tmbi_ad_data.options && refreshAdStatus && ! refreshAdInviewStatus ) { // This is for refresh of all ads.
+			googletag.pubads().setTargeting( 'refresh', 'on' );
+			googletag.pubads().setTargeting( 'rtime', refreshTimer + '' );
+			googletag.pubads().setTargeting( 'rnum', refreshCount + '' );
+			Ad_Stack.refreshAtInterval( refreshTimer, refreshCount, null, null );
+		} else if ( ( refreshAdStatus && refreshAdInviewStatus ) || refreshAdInviewStatus ) { // This is for the refresh of ads in view only.
+			googletag.pubads().setTargeting( 'refresh', 'on' );
+			googletag.pubads().setTargeting( 'rtime', refreshTimer + '' );
+			googletag.pubads().setTargeting( 'rnum', refreshCount + '' );
+
+			googletag.pubads().addEventListener( 'impressionViewable', function ( slot ) {
+				var slot_id = slot.slot.getSlotElementId();
+
+				if ( Ad_Stack.checkForAdRefreshExclusion( slot_id ) ) {
+					console.log(  'Ad Stack', 'Ad excluded from Refreshing.', slot.slot.getAdUnitPath() );
+					return;
+				}
+
+				if ( ! refreshCount ) {
+					return;
+				}
+				if ( typeof slot.slot.refreshCount === 'undefined' ) {
+					slot.slot.refreshCount = refreshCount; // Assign the refresh counter to each slot //
+					slot.slot.fetchCount = 0; // Assign the fetch counter to each slot //
+				}
+				// make sure the timer doesn't call for the same slot multiple times when in view.
+				if ( ! window.timerTrackInview[ slot.slot.getSlotElementId() ] && slot.slot.refreshCount ) {
+					Ad_Stack.refreshAtInterval( refreshTimer, refreshCount, [ slot.slot ], slot.slot.getSlotElementId() );
+				}
+			});
+
+			// make sure when the slotcontentchanged is false the timer should start.
+			googletag.pubads().addEventListener( 'slotRenderEnded', function ( slot ) {
+				if ( ! refreshCount ) {
+					return;
+				}
+				// If preventRefresh options exist, check creativeID to see if slot can be refreshed
+				if ( Ad_Stack.preventRefreshOptionsSet ) {
+					// Check if this creative ID matches the lists from refresh settings
+					var creativeId             = slot.creativeId ? slot.creativeId.toString() : '';
+					var preventSlotRefresh     = Ad_Stack.preventRefreshList.indexOf( creativeId ) >= 0;
+					var preventAllSlotsRefresh = Ad_Stack.preventRefreshAllSlotsList.indexOf( creativeId ) >= 0;
+					var preventAdRefresh       = preventSlotRefresh || preventAllSlotsRefresh;
+					if ( preventAdRefresh && slot.slot.refreshCount ) {
+						console.log( 'Ad Stack', 'creativeId: ', creativeId, '\n', 'Preventing slot refresh' );
+						// If creative ID matches either the preventSlotRefresh or preventAllSlotsRefresh list, update settings of that slot
+						slot.slot.refreshCount = 0;
+						if ( preventAllSlotsRefresh ) {
+							// If creative ID matches the preventAllSlotsRefresh list, update refreshCount for all slots, clear timeouts
+							console.log( 'Ad Stack', 'Preventing refresh of all slots' );
+							for ( var timeoutId in Ad_Stack.activeTimeouts ) {
+								window.clearTimeout( Ad_Stack.activeTimeouts[ timeoutId ] );
+							}
+							Ad_Stack.activeTimeouts           = [];
+							Ad_Stack.preventingAllSlotRefresh = true;
+							refreshCount                      = 0;
+						}
+					}
+				}
+				if ( slot.slot.refreshCount && ! slot.slotContentChanged && ! window.timerTrackInview[ slot.slot.getSlotElementId() ] ) {
+					Ad_Stack.refreshAtInterval( refreshTimer, refreshCount, [ slot.slot ], slot.slot.getSlotElementId() );
+				}
+			});
+		}
+	},
+
+	/**
+	 * Remove margins added by GPT around the OOP ad slot.
+	 *
+	 * @link https://readersdigest.atlassian.net/browse/WPDT-13102?focusedCommentId=578886
+	 *
+	 * @param {googletag.events.SlotRenderEndedEvent} event Slot render ended event.
+	 */
+	removeMarginsFromOOPSlot: function( event ) {
+		var slot = event.slot;
+
+		if ( -1 === slot.getAdUnitPath().indexOf( '/oop' ) ) {
+			return;
+		}
+
+		var element = document.getElementById( slot.getSlotElementId() );
+
+		element.style.marginLeft  = 0;
+		element.style.marginRight = 0;
+	},
+	/**
+	 * Retrieve the Prevent Ad Refresh plugin settings and sets the related "global" values.
+	 */
+	setPreventRefreshOptions: function() {
+		var preventRefreshList         = [];
+		var preventRefreshAllSlotsList = [];
+		if ( tmbi_ad_data.options.dfp_prevent_refresh_slot ) {
+			preventRefreshList = tmbi_ad_data.options.dfp_prevent_refresh_slot.split(",");
+		}
+		if ( tmbi_ad_data.options.dfp_prevent_refresh_all_slots ) {
+			preventRefreshAllSlotsList = tmbi_ad_data.options.dfp_prevent_refresh_all_slots.split(",");
+		}
+
+		Ad_Stack.preventRefreshList         = preventRefreshList;
+		Ad_Stack.preventRefreshAllSlotsList = preventRefreshAllSlotsList;
+		Ad_Stack.preventRefreshOptionsSet   = preventRefreshList.length || preventRefreshAllSlotsList.length;
+	},
+	/**
+	 * Header Bidding
+	 *
+	 * We currently support A9 and Prebid.js running in parallel.
+	 * Each of them has a thin wrapper to unify interfaces, with get_bids returning a Promise
+	 * (that should not be rejected) and set_bids immediately applying their bids to DFP.
+	 * See tmbi-amazon-a9.js and tmbi-prebid.js
+	 */
+	bundledHeaderBidding: function( ad_elements ) {
+		Ad_Stack.bundledHeaderBiddingCalled = true;
+		googletag.cmd.push( function () {
+			var bidders     = Ad_Stack.getBidders();
+
+			if ( ! bidders || ! bidders.length ) {
+				console.log( 'Ad Stack', 'No header bidders available. Calling DFP directly' );
+				Ad_Stack.refreshMultipleAds( ad_elements );
+				return;
+			}
+
+			var nonLazyAdBundle = Ad_Stack.getAdSlotBundle( ad_elements );
+			
+			Ad_Stack.bidRequest( nonLazyAdBundle, 'bundled' );
+		} );
+	},
+
+	headerBidding: function( ad_elements ) {
+
+		var slotDetails = Ad_Stack.getAdSlotDetails( ad_elements );
+
+		if ( Ad_Stack.checkForHeaderBidderExclusion( ad_elements ) ) {
+			console.log( 'Ad Stack', 'Ad excluded from header bidding.', slotDetails );
+			Ad_Stack.refreshAds( ad_elements );
+			return;
+		}
+
+		if ( slotDetails && slotDetails.length > 0 ) {
+			console.log( 'Ad Stack', 'Calling header bidders for lazy-loaded unit with slot_data', slotDetails );
+			var adData = {
+				ad_slots: slotDetails,
+				ad_units: ad_elements,
+			};
+
+			Ad_Stack.bidRequest( adData, 'single' );
+		}
+	},
+
+	bidRequest: function ( adsBundle, requestType ) {
+		var bidders  = Ad_Stack.getBidders();
+		var ad_slots = adsBundle.ad_slots;
+		var ad_units = adsBundle.ad_units;
+
+		if ( ! ad_units ) {
+			return;
+		}
+
+		if ( ! bidders || ! bidders.length ) {
+			console.log( 'Ad Stack', 'No header bidders BID REQUEST' );
+			console.log( 'Ad Stack', 'No header bidders available. Calling DFP directly' );
+			if ( 'bundled' === requestType ) {
+				Ad_Stack.refreshMultipleAds( ad_units );
+			} else {
+				Ad_Stack.refreshAds( ad_units );
+			}
+			return;
+		}
+
+		// Bunlded Bidding is handled here.
+		if ( ad_slots && bidders && bidders.length ) {
+			Promise.all( bidders.map( function ( bidder ) {
+				return bidder.get_bids( ad_slots );
+			})).then( function ( responses ) {
+				console.log( 'Ad Stack', 'Got response from header bidders', responses );
+				Promise.all( bidders.map( function ( bidder ) {
+					return bidder.set_bids( ad_units );
+				})).then( function () {
+					// loop each ad_unit and refresh the ad.
+					if ( 'bundled' === requestType ) {
+						Ad_Stack.refreshMultipleAds( ad_units );
+					} else {
+						Ad_Stack.refreshAds( ad_units );
+					}
+
+					bidders = null;
+				}).catch( function ( errors ) {
+					console.error( 'Ad Stack', 'Error applying header bidders bids', errors );
+				});
+			}).catch(function ( errors ) {
+				console.error( 'Ad Stack', 'Error getting headder bidders bids', errors );
+			});
+		}
+	},
+
+	getBidders: function( ) {
+		if ( 'undefined' !== typeof Promise  && 'undefined' !== typeof wp ) {
+			return wp.hooks.applyFilters( 'header_bidders', [], window.ads_global_targeting );
+		}
+
+		console.warn( 'Ad Stack', 'Browser does not support Promises! Can\'t run header bidders.' );
+		return false;
+	},
+
+	getAdSlotBundle: function( ad_elements ) {
+		var ad_slots = [];
+		var ad_units = [];
+
+		jQuery.each( ad_elements, function ( index, ad_element ) {
+			Ad_Stack.processAdElement( ad_element, ad_slots, ad_units );
+		} );
+
+		return {
+			ad_slots: ad_slots,
+			ad_units: ad_units
+		};
+	},
+
+	processAdElement: function ( ad_element, ad_slots, ad_units ) {
+		if ( 'undefined' !== typeof( ad_element['the_ad'] ) ) {
+				var slotDetails = Ad_Stack.getAdSlotDetails( ad_element[ 'the_ad' ] );
+				if ( Ad_Stack.checkForHeaderBidderExclusion( ad_element[ 'the_ad' ] ) ) {
+					console.log( 'Ad Stack', 'Ad excluded from header bidding.', slotDetails );
+					Ad_Stack.refreshAds( ad_element[ 'the_ad' ] );
+				} else {
+					ad_slots.push( slotDetails[ 0 ] );
+					ad_units.push( ad_element[ 'the_ad' ] );
+				}
+		}
+	},
+
+	refreshMultipleAds: function( ad_elements ) {
+		if ( 'undefined' === typeof( ad_elements ) && ad_elements.length === 0 ) {
+			return;
+		}
+
+		jQuery.each( ad_elements, function ( index, ad_element ) {
+			if ( 'undefined' !== typeof( ad_element ) ) {
+				Ad_Stack.refreshAds( ad_element );
+			}
+		} );
+	},
+
+	/**
+	 * Get the details required for header bidding for a given ad slot.
+	 *
+	 * @param {object} adSlot The GPT ad slot object.
+	 * @returns array
+	 */
+	getAdSlotDetails: function( adSlot ) {
+		if ( 'function' !== typeof adSlot.getSlotElementId ) {
+			return false;
+		}
+		var id       = adSlot.getSlotElementId();
+		var ele      = document.querySelector( '#' + id );
+		var slotName = adSlot.getAdUnitPath();
+
+		var device      = Ad_Stack.getCurrentBreakPoint();
+		var allSizes    = JSON.parse( ele.getAttribute( 'data-ad-responsive-sizes' ) );
+		var deviceSizes = allSizes[ device ];
+
+		return [
+			{
+				gptSlot: adSlot,
+				id: id,
+				size: deviceSizes,
+				slotName: slotName
+			}
+		];
+	},
+	/**
+	 * Checks if ad_slot needs to be excluded from header bidder.
+	 *
+	 * @param {object} adSlot Ad Object
+	 * @returns bool
+	 */
+	checkForHeaderBidderExclusion( adSlot ) {
+		var id  = adSlot.getSlotElementId();
+		var ele = document.querySelector( '#' + id );
+
+		var excludeHeaderBidding = ele.getAttribute( 'data-ad-exclude-header-bidding' );
+
+		if ( excludeHeaderBidding ) {
+			return true;
+		}
+		return false;
+	},
+	/**
+	 * Handles the refresh of ads via googletag pubads.
+	 *
+	 * @param {object} ad_elements The GPT ad object to be refreshed.
+	 */
+	refreshAds: function( ad_elements ) {
+		if ( typeof wp !== 'undefined' ) {
+			// Make sure Moat is fully loaded before the refresh of ads.
+			var moat_req = wp.hooks.applyFilters( 'moat_intelligence_wrapper', false );
+			if ( moat_req ) {
+				setTimeout( function () {
+					Ad_Stack.refreshAds( ad_elements );
+				}, 500 );
+				return;
+			}
+			Ad_Stack.refreshNow( ad_elements );
+		} else {
+			Ad_Stack.refreshNow( ad_elements );
+		}
+	},
+
+	refreshNow: function( ad_elements ) {
+
+		if ( window.googletag && googletag.pubadsReady ) {
+			console.log( 'Ad Stack', 'Fetching and rendering the ad(s)', ad_elements) ;
+			googletag.pubads().refresh( [ ad_elements ], { changeCorrelator: false } );
+		} else {
+			setTimeout( function () {
+				Ad_Stack.refreshAds( ad_elements );
+			}, 2000 );
+			console.log( 'Ad Stack', 'Pubads service not ready.So refresh the slot after 2 secs ', ad_elements );
+		}
+	},
+
+	/**
+	 * Checks and retrun ad_slot should be excluded from Ad refresh.
+	 *
+	 * @param {obj} ad_elements Ad slot element.
+	 * @returns bool
+	 */
+	checkForAdRefreshExclusion: function( slot_id ) {
+		var ele              = document.querySelector( '#' + slot_id );
+		var excludeAdRefresh = ele.getAttribute( 'data-ad-exclude-ad-refresh' );
+
+		if ( ! excludeAdRefresh ) {
+			return false;
+		}
+
+		return true;
+	},
+
+	/**
+	 * Updates the global targeting page depth property.
+	 */
+	updatePageDepth: function () {
+		// Get the page depth value from session or set it.
+		var page_depth = parseInt( sessionStorage['page_depth'] || 0 );
+		page_depth++;
+		sessionStorage['page_depth'] = page_depth;
+		page_depth = page_depth >= 5 ? '5 or greater' : page_depth;
+		window.ads_global_targeting['page_depth'] = '' + page_depth;
+	},
+	/**
+	 * Retrieve query params from the URL.
+	 *
+	 * @returns object
+	 */
+	getAllQueryParams: function () {
+		if ( 'undefined' === typeof( location ) || ! location.search ) {
+			return {};
+		}
+		var queryParams = {},
+			hash;
+		var hashes = location.search.slice( location.search.indexOf( '?' ) + 1 ).split( '&' );
+		for ( var i = 0; i < hashes.length; i++ ) {
+			hash = hashes[ i ].split( '=' );
+			queryParams[ hash[0] ] = hash[1];
+		}
+		return queryParams;
+	},
+	/**
+	 * If there are query params, override any global targeting settings with those values.
+	 */
+	setGlobalTargetingOverrides: function () {
+		var params                = Ad_Stack.getAllQueryParams();
+		var urlTargetingOverrides = Ad_Stack.getUrlTargetingOverrides( params );
+		jQuery.each( urlTargetingOverrides, function( index, value ) {
+			window.ads_global_targeting[ value.key ] = value.value ;
+		} );
+	},
+	/**
+	 * Extracted Custom Targeting Parameters from Query URL.
+	 *
+	 * @param {array} params Extracted Parameters from Query String.
+	 * @returns array
+	 */
+	getUrlTargetingOverrides: function( params ) {
+		var extractedTargetingParams = [];
+		jQuery.each( params, function( index, value ) {
+			try {
+				index       = decodeURI( index );
+				var matches = index.match( /targeting\[([^0-9].*)\]/ );
+				if ( matches ) {
+					var key = matches[1];
+					extractedTargetingParams.push(
+						{
+							key: key,
+							value: value
+						}
+					)
+				}
+			} catch ( e ) {
+				console.log( 'URL Targeting Parse Error', e );
+			}
+		});
+
+		return extractedTargetingParams;
+	},
+
+	toggleRefreshByQueryParams: function() {
+
+		if ( 'undefined' === typeof( adBlockOptions ) || 'undefined' === typeof( adBlockOptions.blockRefresh ) ) {
+			return;
+		}
+
+		if ( 'true' === adBlockOptions.blockRefresh ) {
+			Ad_Stack.preventingAllSlotRefresh = true;
+			console.warn( "Ad Stack - ", "Ad Refresh disabled by query parameter '?blockService=refresh'" );
+		}
+
+	},
+
+	/**
+	 * Updates targeting values for an ad.
+	 *
+	 * @param {object} values The values to be updated.
+	 * @param {object} _this  The ad to update.
+	 */
+	adSetTargeting: function( values, _this ) {
+		for ( var key in values ) {
+			if ( values.hasOwnProperty( key ) ) {
+				_this.setTargeting( key, values[ key ] );
+			}
+		}
+	},
+
+	/**
+	 * Checks and returns if the target ID is an OOP element.
+	 *
+	 * @param {String} ad_id Ad div ID.
+	 * @returns bool
+	 */
+	checkIfOutOfPageAd: function( ad_id ) {
+		var ad_element = jQuery( '#' + ad_id );
+
+		if ( '1' === ad_element.attr( 'data-ad-is-out-of-page' ) ) {
+			return true;
+		}
+
+		return false;
+	},
+
+	isComplianceReceived: function() {
+		return wp.hooks.applyFilters( 'tccIsConsentGiven', false, 'tcc_targeting' );
+	},
+
+	destroyKargo: function( ad_elements ) {
+
+		if ( 'undefined' === typeof( ad_elements ) || 'undefined' === typeof( ad_elements.getAdUnitPath ) ) {
+			return;
+		}
+
+		var adPath = ad_elements.getAdUnitPath();
+
+		if ( ! adPath.includes( 'oop' ) ) {
+			return;
+		}
+
+		if ( 'undefined' === typeof( Kargo ) || 'undefined' === typeof( Kargo.CreativeRegister ) ) {
+			return;
+		}
+
+		var kargoAds = Kargo.CreativeRegister.getCreativesOfType('Hover');
+
+		if ( kargoAds.length < 1 ) {
+			return;
+		}
+
+		kargoAds[0].destroy();
+
+	},
+
+	/**
+	 * Checks and retrun ad_slot should be excluded from Ad refresh.
+	 *
+	 * @param {obj} ad_elements Ad slot element.
+	 * @returns bool
+	 */
+	getThresholdValue: function ( slot_id ) {
+		var ele = document.querySelector( '#' + slot_id );
+		var threshold = ele.getAttribute( 'data-ad-threshold' );
+
+		if ( undefined === threshold || null === threshold) {
+			return 1.0;
+		}
+
+		return parseFloat( threshold / 100 );
+	},
+
+	/**
+	 * Checks if the slot is first rail slot.
+	 *
+	 * @param {array} adOptions Ad Slot Options.
+	 * @returns bool
+	 */
+	isRailTopSlot: function( adOptions ) {
+		if ( 'undefined' === typeof( adOptions ) || 'undefined' === typeof( adOptions.adSlotName ) || 'undefined' === typeof( adOptions.slotNumber ) ) {
+			return false;
+		}
+
+		if ( ! adOptions.adSlotName.includes( 'rail_' ) ) {
+			return false;
+		}
+
+		if ( '1' !== adOptions.slotNumber ) {
+			return false;
+		}
+
+		return true;
+	},
+
+	/**
+	 * Extracts the slot number from the slot name.
+	 *
+	 * @param {string} slotName Ad Slot Name.
+	 * @returns string
+	 */
+	extractSlotNumber: function( slotName ) {
+		if ( ! slotName ) {
+			return false;
+		}
+
+		if ( ! slotName.includes( 'content_' ) && ! slotName.includes( 'rail_' ) ) {
+			return false;
+		}
+
+		let match = slotName.match( /_(\d+)$/ );
+
+		if ( match ) {
+			return match[1];
+		}
+
+		return false;
+	},
+
+	/**
+	 * Converts the slot name to the first slot number (See CCE-2566).
+	 *
+	 * @param {string} adSlotName Ad Slot Name.
+	 * @returns string
+	 */
+	convertAdSlotName: function( adSlotName ) {
+		if ( 'undefined' === typeof( adSlotName ) || ! adSlotName ) {
+			return '';
+		}
+
+		if ( 'undefined' === typeof( tmbi_ad_data.options.dfp_enable_new_ad_taxonomy ) || '1' !== tmbi_ad_data.options.dfp_enable_new_ad_taxonomy ) {
+			return adSlotName;
+		}
+
+		if ( adSlotName.includes( 'content_' ) ) {
+			return adSlotName.replace( /_(\d+)$/, '_1' );
+		}
+
+		if ( adSlotName.includes( 'rail_' ) ) {
+			return adSlotName.replace( /_(\d+)$/, '_1' );
+		}
+
+		return adSlotName;
+	},
+}
+
+var googletag = googletag || {};
+
+/**
+ * Initializes the ad stack.
+ */
+function initializeAdStack() {
+	window.ads_global_targeting = tmbi_ad_data.global_targeting || {};
+	var device= Ad_Stack.getCurrentBreakPoint(),
+	devicePath= Ad_Stack.getDevicePath();
+	googletag.cmd = googletag.cmd || [];
+
+	window.tmbi_ad_data['deviceType']       = devicePath;
+	window.ads_global_targeting['platform'] = devicePath;
+	window.timerTrackInview                 = {};
+
+	Ad_Stack.setPreventRefreshOptions();
+
+	function TMBI_Ad_Stack() {
+		var self = this;
+
+		// Initialize the ad stack.
+		self.init = function () {
+			googletag.cmd.push( function () {
+
+				Ad_Stack.refreshTimeCallback();
+
+				//this adds the referrers
+				ads_global_targeting['refer']  = typeof wp !== 'undefined' ? wp.hooks.applyFilters( 'referral_tracking', document.referrer ) : document.referrer;
+				ads_global_targeting['random'] = '' + Math.ceil( Math.random() * 100 );
+
+				// page depth passing to dfp.
+				Ad_Stack.updatePageDepth();
+
+				var trackingValue = '';
+				if ( typeof queryUtils !== 'undefined' && typeof queryUtils.getQueryParam !== 'undefined' ) {
+					if ( window.tmbi_ad_data['tracking_codes'] && window.tmbi_ad_data['tracking_codes'].length ) {
+						var qParam = '';
+						for ( var id in window.tmbi_ad_data['tracking_codes'] ) {
+							qParam = queryUtils.getQueryParam( window.tmbi_ad_data['tracking_codes'][ id ].trim() );
+							if ( qParam ) {
+								trackingValue = qParam;
+							}
+						}
+					}
+					var vbsValue = queryUtils.getQueryParam( 'vbs' ); // arbitrage query string //
+				}
+
+				if ( sessionStorage.tcValue || trackingValue ) {
+					var tcValue                = trackingValue || sessionStorage.tcValue;
+					ads_global_targeting['tc'] = tcValue;
+					sessionStorage.tcValue     = tcValue;
+				}
+
+				if ( typeof queryUtils !== 'undefined' && window.tmbi_ad_data['newsletter_tracking_codes'] && window.tmbi_ad_data['newsletter_tracking_codes'].length ) {
+					var nwltrValue = '' || sessionStorage.nwltrValue;
+					window.tmbi_ad_data['newsletter_tracking_codes'].forEach( function ( ntrc ) {
+						var newLtrParam = queryUtils.getQueryParam( ntrc.trim() );
+						if ( newLtrParam )
+							nwltrValue = newLtrParam;
+					});
+
+					if ( nwltrValue ) {
+						ads_global_targeting['nwltr'] = nwltrValue;
+						sessionStorage.nwltrValue     = nwltrValue;
+					}
+				}
+
+				var vbsSessionValue = sessionStorage.getItem( 'vbs' );
+				if ( vbsValue || vbsSessionValue ) {
+					vbsValue = vbsValue || vbsSessionValue;
+					if ( ! ads_global_targeting['vbs'] ) ads_global_targeting['vbs'] = vbsValue;
+					sessionStorage.setItem( 'vbs', vbsValue );
+				}
+
+				Ad_Stack.setGlobalTargetingOverrides();
+				Ad_Stack.adSetTargeting( ads_global_targeting, googletag.pubads() );
+
+				// SRA
+				googletag.pubads().disableInitialLoad();
+				googletag.pubads().enableAsyncRendering();
+				googletag.pubads().enableSingleRequest();
+				googletag.enableServices();
+
+				googletag.pubads().addEventListener( 'slotRenderEnded', Ad_Stack.removeMarginsFromOOPSlot );
+			});
+		};
+
+		// Calls each ad to load.
+		self.callEachAdsEntries = function( observer, target ) {
+			console.log( 'Ad Element entered into view' );
+			observer.unobserve( target );
+			self.fetch_and_render( target.getAttribute( 'id' ), {
+				adResponsiveSizes: target.getAttribute( 'data-ad-responsive-sizes' ),
+				adSlotName       : Ad_Stack.convertAdSlotName( target.getAttribute( 'data-ad-slot-name' ) ),
+				adTargeting      : target.getAttribute( 'data-ad-targeting' ),
+				slotNumber       : Ad_Stack.extractSlotNumber( target.getAttribute( 'data-ad-slot-name' ) ),
+			} );
+		}
+
+		// Observer callback function used for each ads that's visible on screen.
+		self.handleIntersect = function( entries, observer ) {
+			entries.forEach( function ( entry ) {
+				if ( entry.isIntersecting && entry.target ) {
+					self.callEachAdsEntries( observer, entry.target );
+				}
+			} );
+		}
+
+		/**
+		 * Observe the ads on the page -- Intersection Observer watches for the elements go in or out of view.
+		 * Docs: https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API
+		 * 		 https://developers.google.com/web/updates/2016/04/intersectionobserver
+		 *
+		 * @param {array} ads The ads to observe.
+		 */
+		self.adsObserver = function( ads ) {
+			// Options to lazy load
+			var device        = Ad_Stack.getCurrentBreakPoint();
+			var device_detect = ( device === 'mobile' ) ? 'mobile' : 'desktop';
+			var offset_in_px;
+
+			if( ( 'object' === typeof window.tmbi_ad_data.viewport_offset ) && '' !== window.tmbi_ad_data.viewport_offset[ device_detect ] ) {
+				// Get the viewport height
+				var viewport_height_in_px = Math.max( document.documentElement.clientHeight, window.innerHeight || 0 );
+
+				// Standard viewport height in vh
+				var viewport_height_in_vh = 100;
+
+				// Get the offset value from the data attribute
+				var viewport_offset_percentage = ( window.tmbi_ad_data.viewport_offset[ device_detect ] ) || 0;
+
+				// Calculate the offset based on data attribute value in vh
+				// '+viewport_offset_percentage' is to convert the string to number
+				var lazy_load_viewport_offset = +viewport_offset_percentage / viewport_height_in_vh;
+
+				// Calculate the offset in px
+				offset_in_px = ( lazy_load_viewport_offset * viewport_height_in_px );
+			} else {
+				// Get the offset value from the default inview offset
+				offset_in_px = ( window.tmbi_ad_data.offset[ device_detect ] ) || 0;
+			}
+
+			var options = {
+				root: null,
+				rootMargin: ( offset_in_px ) + 'px', // offset value to trigger the call
+				threshold: 0 // how much percent is visible on the screen
+			};
+			var observer = new IntersectionObserver( self.handleIntersect, options );
+			ads.forEach( function ( ad ) {
+				observer.observe( ad );
+			} );
+		}
+
+		// Render a single ad.
+		self.fetch_and_render = function ( ad_id, options ) {
+			if ( Ad_Stack.ads_initialized_without_lazy_loading.includes( ad_id ) ) {
+				console.log( 'Ad Stack', 'Ad already initialized without Lazy loading.', options );
+				return;
+			}
+
+			googletag.cmd.push( function () {
+				var responsiveSize = options['adResponsiveSizes'] && JSON.parse( options['adResponsiveSizes'] || '{}' );
+				var is_out_of_page = Ad_Stack.checkIfOutOfPageAd( ad_id );
+				var size_available = ( responsiveSize && responsiveSize[ device ] );
+
+				if ( is_out_of_page || size_available ) {
+					
+					var slot       = '/' + ads_global_targeting['property'] + '/' + ads_global_targeting['siteId'] + '_mobile' + options.adSlotName;
+
+					if ( 'undefined' === typeof( tmbi_ad_data.options.dfp_enable_new_ad_taxonomy ) ) {
+						let devicePath = Ad_Stack.getDevicePath();
+						slot       = '/' + ads_global_targeting['property'] + '/' + ads_global_targeting['siteId'] + '_' + devicePath + options.adSlotName;
+					}
+
+					if ( false === Ad_Stack.ads_slot_created_without_lazy_loading.includes( ad_id ) ) {
+						if ( Ad_Stack.checkIfOutOfPageAd( ad_id ) ) {
+							var the_ad = googletag.defineOutOfPageSlot( slot, ad_id );
+						} else {
+							var the_ad = googletag.defineSlot( slot, responsiveSize[device], ad_id );
+						}
+						
+						Ad_Stack.lazy_loaded_ads.push({ 
+							adID              : ad_id,
+							adResponsiveSizes : responsiveSize,
+							adSlotName        : options.adSlotName,
+							the_ad            : the_ad
+						});
+					} else {
+						// If the ad is already initialized without lazy loading, then just get the ad object.
+						var the_ad = Ad_Stack.ads_without_lazy_loading.find( ad => ad.adID === ad_id ).the_ad;
+					}
+
+					var targeting  = JSON.parse( options.adTargeting || '{}' );
+
+					if ( typeof wp !== 'undefined' ) {
+						targeting = wp.hooks.applyFilters( 'ix_header_bidder_slot', targeting );
+						targeting = wp.hooks.applyFilters( 'single_slot_ad_targeting', targeting );
+					}
+
+					if ( options.slotNumber ) {
+						targeting['slot'] = options.slotNumber;
+					}
+
+					targeting['rfetch'] = '0';
+
+					Ad_Stack.adSetTargeting( targeting, the_ad );
+					the_ad.addService( googletag.pubads() );
+					the_ad.setCollapseEmptyDiv( true );
+					document.getElementById( ad_id ).classList += ' ad-text';
+					googletag.display( ad_id );
+
+					// Header Bidding for the ad which is not lazy loaded.
+					if ( false === Ad_Stack.ads_initialized_without_lazy_loading.includes( ad_id ) ) {
+						Ad_Stack.headerBidding( the_ad );
+					} else if ( Ad_Stack.checkForHeaderBidderExclusion( the_ad ) ) {
+						Ad_Stack.refreshAds( the_ad );
+					} else if ( ! Ad_Stack.bundledHeaderBiddingCalled ) {
+						Ad_Stack.bundledHeaderBidding( Ad_Stack.ads_excluded_lazy_loading_enabled_header_bidding );
+					}
+
+					let adElementID   = document.querySelector( '#' + ad_id ).id;
+
+					if ( ! document.getElementById( ad_id ).classList.contains( 'no-ad-text' ) && false === Ad_Stack.blockAdLabeling.includes( adElementID ) ) {
+						let isRailTopSlot = Ad_Stack.isRailTopSlot( options );
+						if ( ! isRailTopSlot && adElementID !== Ad_Stack.oopElemId ) {
+							document.getElementById( ad_id ).insertAdjacentHTML( 'beforeend', tmbi_non_targeting_data.advertisement_word );
+						} else if ( isRailTopSlot ) {
+							document.getElementById( ad_id ).classList.add( 'rail-inside-ads-label' );
+						}
+					}
+				}
+			});
+		};
+
+		// Fetch and render all ads on page.
+		self.fetch_and_render_ad = function ( ads ) {
+			// Lazy load with Intersection API
+			if ( typeof IntersectionObserver !== 'undefined' ) {
+				self.adsObserver( ads );
+			} else {
+				// Fallback for browsers that doesnt support Intersection API
+				self.callAllAds( ads );
+			}
+		};
+
+		// Render ads without Lazy Load.
+		self.render_without_lazy_load_ads = function () {
+			var device  = Ad_Stack.getCurrentBreakPoint();
+			var targets = jQuery('[data-ad-exclude-lazy-loading="1"]');
+
+			// Bundled Header Bidding request for the ad which is not lazy loaded.
+			googletag.cmd.push( function () {
+				jQuery.each( targets, function ( index, target ) {
+					var target         = jQuery( '#' + target.id );
+					var ad_id          = target.attr( 'id' );
+					var adSlotName	   = target.attr( 'data-ad-slot-name' );
+					var responsiveSize = target.attr( 'data-ad-responsive-sizes' ) && JSON.parse( target.attr( 'data-ad-responsive-sizes' ) || '{}' );
+					var is_out_of_page = Ad_Stack.checkIfOutOfPageAd( ad_id );
+					var size_available = ( responsiveSize && responsiveSize[ device ] );
+			
+					if ( false === Ad_Stack.sponsoredAdUnitIDs.includes( ad_id ) ) {
+						if ( is_out_of_page || size_available ) {
+							var slot = '/' + ads_global_targeting['property'] + '/' + ads_global_targeting['siteId'] + '_mobile' + adSlotName;
+				
+							if ( 'undefined' === typeof( tmbi_ad_data.options.dfp_enable_new_ad_taxonomy ) ) {
+								let devicePath = Ad_Stack.getDevicePath();
+								slot = '/' + ads_global_targeting['property'] + '/' + ads_global_targeting['siteId'] + '_' + devicePath + adSlotName;
+							}
+
+							if ( Ad_Stack.checkIfOutOfPageAd( ad_id ) ) {
+								var the_ad = googletag.defineOutOfPageSlot( slot, ad_id );
+							} else {
+								var the_ad = googletag.defineSlot( slot, responsiveSize[ device ], ad_id );
+							}
+
+							Ad_Stack.ads_slot_created_without_lazy_loading.push( ad_id );
+						}
+
+						let ad_data = {
+							adID: target.attr( 'id' ),
+							adResponsiveSizes: target.attr( 'data-ad-responsive-sizes' ),
+							adSlotName: target.attr( 'data-ad-slot-name' ),
+							adTargeting: target.attr( 'data-ad-targeting' ),
+							the_ad: the_ad
+						}
+
+						Ad_Stack.ads_without_lazy_loading.push( ad_data );
+
+						if ( 'undefined' !== typeof the_ad && !Ad_Stack.checkForHeaderBidderExclusion( the_ad ) ) {
+							Ad_Stack.ads_excluded_lazy_loading_enabled_header_bidding.push( ad_data );
+						}
+					}
+				} );
+			} );
+
+			jQuery.each( targets, function ( index, target ) {
+				var target = jQuery( '#' + target.id );
+				if ( false === Ad_Stack.sponsoredAdUnitIDs.includes(  target.attr( 'id' ) ) ) {
+					self.fetch_and_render( target.attr( 'id' ), {
+						adResponsiveSizes: target.attr( 'data-ad-responsive-sizes' ),
+						adSlotName       : Ad_Stack.convertAdSlotName( target.attr( 'data-ad-slot-name' ) ),
+						adTargeting      : target.attr( 'data-ad-targeting' ),
+						slotNumber       : Ad_Stack.extractSlotNumber( target.attr( 'data-ad-slot-name' ) ),
+					} );
+					console.log( 'Ad Stack', 'Ad called directly without Lazy loading.', target.attr( 'data-ad-slot-name' ) );
+					Ad_Stack.ads_initialized_without_lazy_loading.push( target.attr( 'id' ) );
+				}
+			} );
+		};
+
+		// fallback function for calling all ads on page that doesn't support Intersection Observer.
+		self.callAllAds = function( ads ) {
+			// Lazy load when in view This is dfp lazy load
+			// @todo: check with Danny if we want to keep using custom implementation
+			googletag.cmd.push( function () {
+				googletag.pubads().enableLazyLoad( {
+					fetchMarginPercent: 500,  // Fetch slots within 5 viewports.
+					renderMarginPercent: 200,  // Render slots within 2 viewports.
+					mobileScaling: 2.0  // Double the above values on mobile.
+				} );
+			} );
+			for ( var i = 0; i < ads.length; i++ ) {
+				self.fetch_and_render( ads[ i ].id, ads[ i ].dataset );
+			}
+		}
+	}
+
+	// create instance of Ad Stack.
+	var instance = new TMBI_Ad_Stack();
+
+	// event callback on load.
+	window.addEventListener('load', function () {
+		initAdRendering();
+	});
+
+	wp.hooks.addAction( 'cmp_loaded', 'tmbi/ad-stack', initAdRendering );
+
+	if ( 'complete' === document.readyState || 'interactive' === document.readyState ) {
+		initAdRendering();
+	}
+
+	/**
+	 * Triggers Ad Rendering.
+	 *
+	 * @returns void
+	 */
+	function initAdRendering() {
+
+		if ( ! Ad_Stack.isComplianceReceived() ) {
+			return;
+		}
+
+		if ( Ad_Stack.adRenderingCalled ) {
+			return;
+		}
+
+		window.ads_global_targeting = wp.hooks.applyFilters( 'ads_global_targeting', tmbi_ad_data.global_targeting );
+
+		// Pass session GUID as TMCM to DFP.
+		if ( window.getSessionGUID ) {
+			window.ads_global_targeting['TMCM'] = window.getSessionGUID()
+		}
+
+		// get OOP ID.
+		if ( document.querySelector( '.sticky-bottom-ad .ad' ) != null ) {
+			Ad_Stack.oopElemId = document.querySelector( '.sticky-bottom-ad .ad' ).getAttribute( 'id' );
+		}
+
+		Ad_Stack.toggleRefreshByQueryParams();
+		instance.init();
+		instance.render_without_lazy_load_ads();
+		instance.fetch_and_render_ad( Array.prototype.slice.call( document.querySelectorAll( '.ad' ), 0 ) );
+		Ad_Stack.adRenderingCalled = true;
+
+		wp.hooks.doAction( 'ad_stack_initialized' );
+	}
+
+	return {
+		getCurrentBreakPoint: Ad_Stack.getCurrentBreakPoint()
+	};
+};
+
+initializeAdStack();
+
+if ( 'undefined' !== typeof( wp ) ) {
+	wp.hooks.addAction( 'ad_stack_pre_set_refresh', 'pup-ad-stack/kargo', Ad_Stack.destroyKargo );
+}
